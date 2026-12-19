@@ -85,3 +85,40 @@ test('The charged bone core adds 99 damage and carries excess to the next charge
   assert.equal(b.max - b.boss.hp, 100)
   assert.equal(b.core, 0)
 })
+test('Enemy positions, formation and gates remain still for 10 seconds before touch, including a restart', () => {
+  for (let stage = 0; stage < 3; stage++) {
+    const run = new Battle(stage)
+    run.live = true
+    for (let i = 0; i < 180; i++) run.step()
+    const b = new Battle(stage)
+    const initial = JSON.stringify(b)
+    for (let i = 0; i < 600; i++) b.step()
+    assert.equal(JSON.stringify(b), initial)
+    assert.ok(b.red.every((r) => r.s > b.gates[6].s))
+    assert.equal(b.peak, 0)
+  }
+})
+test('The first volley spans the muzzle and the orange gate sends reinforcements to both flanks', () => {
+  const b = new Battle()
+  b.live = true
+  b.step()
+  assert.equal(b.blue.length, 4)
+  for (let i = 0; i < 29; i++) b.step()
+  const xs = b.blue.filter((a) => a.s > 2.8).map((a) => a.x)
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 1.2)
+  for (let i = 0; i < 330; i++) b.step()
+  assert.ok(b.blue.some((a) => a.x < -5.5))
+  assert.ok(b.blue.some((a) => a.x > 5.5))
+})
+test('A drum detonates once and unlocks sustained burn', () => {
+  let bursts = 0
+  const b = new Battle(0, (type) => {
+    if (type === 'boom') bursts++
+  })
+  b.live = true
+  b.aim = 3.6
+  for (let i = 0; i < 480; i++) b.step()
+  assert.equal(bursts, 1)
+  assert.ok(b.boss.hp < b.max)
+  assert.ok(b.burn > 0)
+})

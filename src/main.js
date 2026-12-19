@@ -1,10 +1,11 @@
+import { ContactSmoke, explosion } from './impact.js'
 import * as T from 'three'
 import { Battle, clamp, dt } from './battle.js'
 import { group, turret, colossus } from './models.js'
-import { lights, army, arena, keg, portal, radial, sheet } from './world.js'
+import { DEPTH, lights, army, arena, keg, portal, radial, sheet } from './world.js'
 const $ = (s) => document.querySelector(s)
 const hud = $('#hud'),
-  ctx = hud.getContext('2d'),
+  ctx = hud.getContext('2d', { willReadFrequently: true, alpha: true }),
   panel = $('#panel')
 const renderer = new T.WebGLRenderer({
   canvas: $('#game'),
@@ -16,7 +17,12 @@ const cam = new T.PerspectiveCamera(65, 1, 0.1, 115),
   scene = new T.Scene()
 lights(scene)
 const drawArmy = army(renderer, scene)
+const measure = new URLSearchParams(location.search).get('fps') === '1'
+const intervals = []
+let fpsText = ''
 const shadow = radial('#11142f')
+const smoke = new ContactSmoke()
+let blast = -10
 let game,
   boss,
   gun,
@@ -90,17 +96,24 @@ function unlock() {
   }
 }
 function burst(type, x, s, g) {
+  if (type === 'boom') blast = time
+  if (type === 'poof') {
+    smoke.add(x, s, time)
+    sound(type)
+    return
+  }
+  if (type === 'hit' && fx.length > 30) return
   sound(type)
   if (type === 'win' || type === 'lose') endAt = time
   const notices = {
     core: '核心暴击  +99',
     boost: '三连速射',
     rage: '巨兽狂暴',
-    dodge: '闪避 +28%',
+    dodge: '闪避 +39%',
     boom: '熔芯引爆',
     hurt: '装甲 −1',
   }
-  if (notices[type]) {
+  if (notices[type] && !(type === 'boost' && time - blast < 0.45)) {
     msg = notices[type]
     until = time + 0.86
   }
@@ -114,7 +127,7 @@ function burst(type, x, s, g) {
     type === 'rage'
   )
     return
-  if ((type === 'hit' && fx.length > 31) || (type === 'poof' && fx.length > 145)) return
+  if (fx.length > 95 && !['boom', 'quake', 'win', 'lose'].includes(type)) return
   if (type === 'gate' || type === 'flood') {
     fx.push({
       kind: 'ring',
@@ -127,11 +140,10 @@ function burst(type, x, s, g) {
     })
   }
   const count = {
-    poof: 3,
     hit: 1,
     shot: 2,
-    gate: 6,
-    flood: 12,
+    gate: 3,
+    flood: 6,
     quake: 38,
     boom: 54,
     win: 110,
@@ -156,6 +168,9 @@ function burst(type, x, s, g) {
 }
 function reset() {
   held = 0
+  intervals.length = 0
+  fpsText = ''
+  frames = elapsedWindow = 0
   if (level) {
     scene.remove(level)
     level.traverse((m) => {
@@ -167,17 +182,22 @@ function reset() {
     })
   }
   level = group(scene)
+  level.scale.z = DEPTH
   game = new Battle(stage, burst)
   boss = colossus(level, game.cfg.bone)
   gun = turret(level)
+  gun.root.scale.z = 1 / DEPTH
   world = arena(level, game.cfg)
   scene.background = level.background
   scene.fog = level.fog
   barrel = keg(level)
+  barrel.scale.z = 1 / DEPTH
   portals = game.gates.map((g) => portal(level, g))
   shade = sheet(level, shadow, 8.9, 5.9, 0, 0.039, -22, true, 0.89)
   sheet(gun.root, shadow, 3.5, 2.91, 0.18, 0.052, 0.21, true)
   fx = []
+  blast = -10
+  smoke.clear()
   until = endAt = acc = 0
   paused = false
   pointer = null
@@ -200,22 +220,49 @@ function resize() {
 }
 const vec = new T.Vector3()
 function project(x, y, s) {
-  vec.set(x, y, -s).project(cam)
+  vec.set(x, y, -s * DEPTH).project(cam)
   return [((vec.x + 1) * W) / 2, ((1 - vec.y) * H) / 2]
 }
+const glyphs = new Map()
 function label(str, x, y, size, color = '#fff', stroke = 3) {
-  ctx.font = '1000 ' + size + 'px "DejaVu Sans",Arial,sans-serif'
-  ctx.lineWidth = stroke
-  ctx.strokeStyle = '#141537'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.lineJoin = 'round'
-  if (stroke) {
-    ctx.strokeText(str, x, y + 1)
-    ctx.strokeText(str, x, y)
+  const value = String(str)
+  // Rasterize the repeated outlined type once; the gate pulse scales the cached image.
+  const em = Math.ceil(size * 1.25)
+  const key = [value, em, color, stroke].join('/')
+  let tile = glyphs.get(key)
+  if (!tile) {
+    const surface = document.createElement('canvas')
+    const ink = surface.getContext('2d')
+    const font = '900 ' + em * 2 + 'px "DejaVu Sans",Arial,sans-serif'
+    ink.font = font
+    surface.width = Math.ceil(ink.measureText(value).width) + stroke * 8 + 12
+    surface.height = em * 3 + stroke * 6 + 8
+    ink.font = font
+    ink.textAlign = 'center'
+    ink.textBaseline = 'middle'
+    ink.lineJoin = 'round'
+    const u = surface.width / 2,
+      v = surface.height / 2
+    if (stroke) {
+      ink.lineWidth = stroke * 2.5
+      ink.strokeStyle = '#141537'
+      ink.strokeText(value, u, v + 2)
+      ink.strokeText(value, u, v)
+    }
+    ink.fillStyle = color
+    ink.fillText(value, u, v)
+    tile = surface
+    if (glyphs.size > 170) glyphs.delete(glyphs.keys().next().value)
+    glyphs.set(key, tile)
   }
-  ctx.fillStyle = color
-  ctx.fillText(str, x, y)
+  const factor = size / (2 * em)
+  ctx.drawImage(
+    tile,
+    x - (tile.width * factor) / 2,
+    y - (tile.height * factor) / 2,
+    tile.width * factor,
+    tile.height * factor,
+  )
 }
 function rect(x, y, w, h, r, color) {
   ctx.beginPath()
@@ -248,10 +295,7 @@ function effects() {
     }
     const [x, y] = project(a.x + t * a.vx, a.y + t * (a.vy - t * 5), a.s + t * a.vs)
     const r = (1 - u * 0.7) * (a.kind === 'shot' ? 6 : 4)
-    if (a.kind === 'poof') {
-      circle(x, y, 6 + u * 5, '#c2d3ffbc')
-      circle(x - 1, y - 2, 5 + u * 4, '#fffe')
-    } else {
+    {
       ctx.fillStyle = a.color
       if (a.kind === 'hit') circle(x, y, r * 0.78, '#ffeda9')
       else ctx.fillRect(x - r * 0.5, y - r * 0.5, r, r * 1.6)
@@ -283,6 +327,9 @@ function drawHUD() {
     label('!', x, y, 26)
     label('横移躲避', W / 2, H * 0.716, 21, '#ffed85', 5)
   }
+  smoke.draw(ctx, project, time)
+  effects()
+  explosion(ctx, project, time - blast)
   gates.forEach((g, i) => {
     if (!portals[i].root.visible) return
     const [x, y] = project(g.x, portals[i].h * 0.6, g.s)
@@ -339,7 +386,6 @@ function drawHUD() {
       ctx.fillRect(ex, y + 37 - u * 151, 4 * (1 - u), 11 * (1 - u))
     }
   }
-  effects()
   if (b.slam > 0) {
     const t = 1 - b.slam / 0.6
     ctx.globalAlpha = 1 - t
@@ -371,13 +417,7 @@ function drawHUD() {
     ctx.fillStyle = g
     ctx.fillRect(0, 0, W, H)
   }
-  const fade = ctx.createLinearGradient(0, 0, 0, H)
-  fade.addColorStop(0, '#16123373')
-  fade.addColorStop(0.148, '#13234a00')
-  fade.addColorStop(0.85, '#14193700')
-  fade.addColorStop(1, '#0c1426e6')
-  ctx.fillStyle = fade
-  ctx.fillRect(0, 0, W, H)
+  /* static vignette in CSS */
   rect(12, top, high ? 110 : 136, 45, 16, '#101938e0')
   rect(16, top + 4, 42, 37, 13, '#00b5ed')
   label(String(stage + 1).padStart(2, '0'), 37, top + 23, 20, 'white', 2)
@@ -390,6 +430,10 @@ function drawHUD() {
   const energy = boost > 0 ? boost / 4 : clamp(charge, 0, 1)
   if (energy) rect(150, y - 8, 243 * energy, 16, 8, boost ? '#ff8e0b' : '#10eaff')
   label(boost ? '三连速射' : '超载  ' + Math.round(energy * 100) + '%', 272, y + 1, 15, '#fff', 3)
+  if (measure && fpsText) {
+    rect(15, top + 51, 103, 25, 9, '#101938df')
+    label(fpsText, 66, top + 64, 13, '#a5fafa', 0)
+  }
   if (!game.live && !game.result) {
     const yy = H * 0.717
     rect(76, yy - 24, 268, 48, 24, '#15163edc')
@@ -401,33 +445,34 @@ function drawHUD() {
 function render() {
   const b = game.boss,
     shake = game.shake ** 2
-  const pos = game.x * 0.46 - 1.14
+  const pos = game.x * 0.31 - 1.38
   cam.position.set(
     pos + shake * Math.sin(time * 123),
-    16.8 + Math.max(0, (b.s - 16) * 0.08) + shake * Math.cos(time * 72),
-    5.8,
+    15.35 + Math.max(0, (b.s - 16) * 0.048) + shake * Math.cos(time * 72),
+    8.65,
   )
   cam.rotation.order = 'YXZ'
-  cam.rotation.set(-0.855, pos * 0.056, 0)
+  cam.rotation.set(-0.659, pos * 0.047, 0)
   gun.root.position.x = game.x
   gun.tube.position.z = game.recoil * 0.19
   gun.root.rotation.y = (game.x - game.aim) * 0.084
   gun.root.visible = !game.inv || Math.sin(time * 31) > -0.53
-  const k = Math.sin(time * 5),
+  const k = Math.sin(game.time * 5),
     warn = b.mode === 'warn',
     u = warn ? b.land - game.time : 0
   boss.root.position.set(b.x, b.jump, -b.s)
-  boss.root.scale.setScalar(game.cfg.bone ? 1.31 : 1.15)
+  boss.root.scale.setScalar(game.cfg.bone ? 1.32 : 1.27)
+  boss.root.scale.z /= DEPTH
   boss.body.position.y = 2.79 + Math.abs(k) * 0.13 - b.slam * 0.91
   boss.body.rotation.set(
     0.13 + (warn ? 0.09 : 0) + b.slam * 0.41,
-    Math.sin(time * 2.5) * 0.087,
+    Math.sin(game.time * 2.5) * 0.087,
     k * 0.039,
   )
-  boss.head.rotation.x = -0.18 + Math.sin(time * 4) * 0.079
+  boss.head.rotation.x = -0.18 + Math.sin(game.time * 4) * 0.079
   boss.arms.forEach((arm, i) => {
     arm.rotation.x = warn
-      ? -Math.min(2.59, u * 6, (1.64 - u) * 6)
+      ? -clamp(Math.min(u * 6, (1.86 - u) * 6), 0, 2.59)
       : 0.26 * k * (i ? 1 : -1) - b.slam * 0.92
     boss.legs[i].rotation.x = k * (i ? 1 : -1) * 0.48
   })
@@ -442,7 +487,7 @@ function render() {
   }
   shade.position.set(b.x, 0.039, -b.s)
   shade.material.opacity = 0.89 - b.jump * 0.16
-  world.sea.offset.y = time * 0.018
+  world.sea.offset.y = game.time * 0.018
   world.cracks.visible = game.cfg.bone || b.slam > 0 || b.rage
   world.cracks.position.z = -b.s + 4
   world.cracks.material.opacity = Math.min(1, 0.8 + b.slam + Math.sin(time * 4) * 0.12)
@@ -451,10 +496,10 @@ function render() {
     const g = game.gates[i]
     root.visible = !g.off && !(g.lock && game.barrel)
     root.position.x = g.x
-    glow.material.opacity = 0.42 + g.glow * 0.54
-    film.material.opacity = 0.72 + g.glow * 0.28
+    glow.material.opacity = 0.3 + g.glow * 0.43
+    film.material.opacity = 0.69 + g.glow * 0.23
   })
-  drawArmy(game, time)
+  drawArmy(game, game.time)
   renderer.render(scene, cam)
   drawHUD()
 }
@@ -475,6 +520,16 @@ function menu() {
       ' 秒\n' +
       (won ? '已攻克 ' + game.cfg.name : '左路蓄能 · 中路倍增 · 右路引爆')
     : '左路蓄能 · 中路倍增 · 右路引爆\n避开红色区域，保护炮台'
+  if (measure && intervals.length) {
+    const sorted = intervals.slice().sort((a, b) => a - b)
+    const avg = (intervals.length * 1000) / intervals.reduce((a, b) => a + b, 0)
+    $('p').innerText +=
+      '\n' +
+      avg.toFixed(1) +
+      ' FPS · P95 ' +
+      sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(1) +
+      ' ms'
+  }
   $('#next').textContent = done ? (won ? '下一关  ›' : '再来一次') : '继续战斗'
   $('#retry').style.display = done && !won ? 'none' : 'block'
   panel.className = 'show'
@@ -546,11 +601,23 @@ document.onkeyup = () => (held = 0)
 function frame(now) {
   const elapsed = clamp((now - last) * 0.001, 0, 0.15)
   if (!paused && game.live) {
+    if (measure && now > last) {
+      intervals.push(now - last)
+      if (intervals.length % 15 === 0) {
+        const samples = intervals.slice(-30)
+        fpsText = ((samples.length * 1000) / samples.reduce((a, b) => a + b, 0)).toFixed(1) + ' FPS'
+      }
+    }
     elapsedWindow += elapsed
-    if (++frames === 45) {
+    if (++frames === 24) {
       const fps = frames / elapsedWindow
       let next = quality
-      if (fps < 42) next = Math.max(0.8, Math.min(quality, devicePixelRatio) - 0.25)
+      // Keep type at native HUD resolution. Only reduce the 3D buffer under
+      // sustained load, with a floor of 280 horizontal pixels on narrow screens.
+      const floor = Math.min(1, Math.max(0.72, 280 / hud.clientWidth))
+      if (fps < 32) next = Math.max(floor, Math.min(quality, devicePixelRatio) - 0.3)
+      else if (fps < 45 && quality > 0.85)
+        next = Math.max(0.85, Math.min(quality, devicePixelRatio) - 0.22)
       else if (fps > 58) next = Math.min(1.85, devicePixelRatio, quality + 0.12)
       if (next !== quality) {
         quality = next

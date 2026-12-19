@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { box, group, fuse, drum, oval, tire, soldier } from './models.js'
+export const DEPTH = 1.32
 export function lights(p) {
   p.add(new T.HemisphereLight(0xfffaff, 0x8187c1, 1.43))
   const sun = new T.DirectionalLight(0xfff2d9, 2.48)
@@ -15,15 +16,37 @@ export function texture(w, h, draw) {
   c.height = h
   draw(c.getContext('2d'), w, h)
   const t = new T.CanvasTexture(c)
-  t.colorSpace = T.SRGBColorSpace
-  t.anisotropy = 2
+  t.colorSpace = T.NoColorSpace
+  t.anisotropy = 1
   return t
 }
 export function sheet(p, t, w, h, x, y, z, flat = false, opacity = 1) {
   const m = new T.Mesh(
     new T.PlaneGeometry(w, h),
-    new T.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, opacity }),
+    new T.ShaderMaterial({
+      uniforms: {
+        tex: { value: t },
+        alpha: { value: opacity },
+        offset: { value: t.offset },
+        repeatTex: { value: t.repeat },
+      },
+      vertexShader: `varying vec2 tc;uniform vec2 offset;uniform vec2 repeatTex;
+        void main(){tc=uv*repeatTex+offset;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `uniform sampler2D tex;uniform float alpha;varying vec2 tc;
+        void main(){vec4 color=texture2D(tex,tc);gl_FragColor=vec4(color.rgb,color.a*alpha);}`,
+      transparent: true,
+      depthWrite: false,
+    }),
   )
+  m.material.map = t
+  Object.defineProperty(m.material, 'opacity', {
+    get() {
+      return this.uniforms.alpha.value
+    },
+    set(value) {
+      this.uniforms.alpha.value = value
+    },
+  })
   m.position.set(x, y, z)
   if (flat) m.rotation.x = -Math.PI / 2
   p.add(m)
@@ -74,6 +97,29 @@ function road(bone, night) {
       g.addColorStop(x, s)
     c.fillStyle = g
     c.fillRect(0, 0, w, h)
+    for (const x of [59, 710]) {
+      c.fillStyle = '#19244466'
+      c.fillRect(x - 12, 0, 24, h)
+      for (let j = 0; j < 12; j++) {
+        c.fillStyle = '#1c2e4e'
+        c.fillRect(x - 8, j * 64 + 5, 16, 49)
+        c.fillStyle = '#88eaff88'
+        c.fillRect(x - 7, j * 64 + 6, 14, 4)
+      }
+    }
+    for (const x of [143, 385, 631])
+      for (let j = 0; j < 2; j++) {
+        c.strokeStyle = '#edffff24'
+        c.lineWidth = 10
+        for (let n = 0; n < 2; n++) {
+          const y = j * 384 + 221 + n * 27
+          c.beginPath()
+          c.moveTo(x - 41, y + 23)
+          c.lineTo(x, y)
+          c.lineTo(x + 41, y + 23)
+          c.stroke()
+        }
+      }
     for (const x of [254, 514])
       for (let i = 0; i < 12; i++) {
         c.fillStyle = '#ecf8ff76'
@@ -83,7 +129,7 @@ function road(bone, night) {
 }
 export function arena(scene, { bone, move }) {
   const p = group(scene)
-  scene.background = new T.Color(bone ? 0xffd086 : move ? 0x6941b3 : 0x74e4ef)
+  scene.background = new T.Color(bone ? 0xffd086 : 0x891630)
   scene.fog = new T.FogExp2(bone ? 0xffbd69 : move ? 0x7238b2 : 0xffa899, bone ? 0.016 : 0.009)
   const deck = road(bone, move)
   deck.wrapT = T.RepeatWrapping
@@ -106,6 +152,25 @@ export function arena(scene, { bone, move }) {
   const sea = texture(512, 512, (c, w, h) => {
     c.fillStyle = bone ? '#e79b56' : move ? '#342579' : '#04a6c7'
     c.fillRect(0, 0, w, h)
+    if (!bone) {
+      for (let j = 0; j < 20; j++) {
+        const x = Math.random() * w,
+          y = Math.random() * h
+        const f = c.createRadialGradient(x, y, 2, x, y, 114)
+        f.addColorStop(0, j % 2 ? '#01f6dc9a' : '#1647a691')
+        f.addColorStop(1, '#208add00')
+        c.fillStyle = f
+        c.fillRect(0, 0, w, h)
+      }
+      c.strokeStyle = '#a3fff84a'
+      c.lineWidth = 3
+      for (let i = -1; i < 14; i++) {
+        c.beginPath()
+        for (let j = 0; j <= 512; j += 8)
+          c.lineTo(j, i * 41 + 7 * Math.sin(j * 0.04 + i) + Math.cos(j * 0.062 + i) * 7)
+        c.stroke()
+      }
+    }
     for (let i = 0; i < 155; i++) {
       c.fillStyle = i % 4 ? '#ffffff1c' : '#efffff66'
       c.beginPath()
@@ -122,25 +187,57 @@ export function arena(scene, { bone, move }) {
     }
   })
   sea.wrapS = sea.wrapT = T.RepeatWrapping
-  sea.repeat.set(9, 9)
-  const water = sheet(scene, sea, 138, 138, 0, -3.5, 0, true)
-  water.material.transparent = false
-  water.material.depthWrite = true
+  sea.repeat.set(1.1, 2)
+  for (const k of [-1, 1]) {
+    const water = sheet(scene, sea, 16, 32, k * 13, -3.5, -4, true)
+    water.material.transparent = false
+    water.material.depthWrite = true
+  }
   for (const k of [-1, 1]) {
     box(p, 0x344463, k * 5.62, 0.135, -3, 0.377, 0.44, 22)
     box(p, bone ? 0xd45629 : 0x3de2fa, k * 5.63, 0.361, -3, 0.233, 0.04, 22)
     for (let i = -4; i <= 7; i++) {
       const z = -i * 2
-      box(p, 0x213252, k * 5.67, 0.28, z, 0.59, 0.68, 0.67, 0.085)
-      box(p, 0xffb619, k * 5.67, 0.62, z, 0.511, 0.11, 0.548, 0.052)
+      box(p, 0x213252, k * 5.67, 0.28, z, 0.59, 0.68, 0.67)
+      box(p, 0xffb619, k * 5.67, 0.62, z, 0.511, 0.11, 0.548)
       box(p, 0xfffcc6, k * 5.67, 0.7, z, 0.289, 0.072, 0.331)
       if (i % 2 === 0) {
         drum(p, 0x293654, k * 5.64, -1.77, z, 0.78, 3.4, 0.87, 8)
         drum(p, 0xdd7731, k * 5.64, -0.37, z, 0.79, 0.32, 0.79, 8)
       }
     }
-    for (let i = 0; i < 22; i++) {
-      const x = k * (8 + Math.random() * 7),
+    if (!bone) {
+      for (let i = 0; i < 5; i++) {
+        const x = k * (7.85 + (i % 2) * 1.17),
+          z = -2.62 * i,
+          r = 1.6 + i * 0.089
+        drum(p, 0x147991, x, -3, z, r * 0.81, 1.79, r, 7)
+        drum(p, 0x94fff4, x, -3.47, z, r * 1.24, 0.07, r * 1.14, 9)
+        drum(p, 0x48d8e1, x, -3.46, z, r * 1.15, 0.1, r * 1.1, 9)
+        drum(p, 0xffd784, x, -2.21, z, r * 0.74, 0.37, r * 0.83, 8)
+        drum(p, 0x49c779, x, -1.98, z, r * 0.56, 0.23, r * 0.68, 8)
+        drum(p, 0xa45135, x, -1.18, z, 0.085, 1.74, 0.15, 8).rotation.z = -k * 0.17
+        for (let f = 0; f < 6; f++) {
+          const a = f * 1.047
+          const leaf = oval(
+            p,
+            f % 2 ? 0x19ac62 : 0x8bdb4d,
+            x + 0.14 * k + Math.sin(a) * 0.45,
+            -0.34,
+            z + Math.cos(a) * 0.36,
+            0.24,
+            0.135,
+            0.87,
+            8,
+          )
+          leaf.rotation.order = 'YXZ'
+          leaf.rotation.y = a
+          leaf.rotation.x = 0.35
+        }
+      }
+    }
+    for (let i = 0; i < 15; i++) {
+      const x = k * (10.5 + Math.random() * 7),
         z = 8 - Math.random() * 29,
         r = 0.48 + Math.random() * 2
       drum(p, bone ? 0xb25332 : 0x38537e, x, -3, z, r * 0.64, r * (bone ? 3 : 1.34), r, 6)
@@ -206,43 +303,70 @@ export function portal(scene, g) {
   const root = group(scene, g.x, 0, -g.s)
   const big = g.n > 10,
     w = g.w,
-    h = big ? 1.92 : 1.47
+    h = big ? 1.94 : g.mul ? 1.72 : 1.31
   const colors = big
     ? ['#fff388', '#ffac00', '#ed4900']
     : g.mul
       ? ['#fdb4ff', '#c83cff', '#5b0ad6']
       : ['#aaffff', '#06bcff', '#0052e7']
   for (const k of [-1, 1]) {
-    box(root, 0x292848, (k * w) / 2, 0.14, 0, 0.32, 0.28, 0.53, 0.067)
-    box(root, colors[2], (k * w) / 2, h / 2, 0, 0.177, h + 0.19, 0.22, 0.054)
+    box(root, 0x292848, (k * w) / 2, 0.14, 0, 0.32, 0.28, 0.53)
+    box(root, colors[2], (k * w) / 2, h / 2, 0, 0.177, h + 0.19, 0.22)
     box(root, colors[0], (k * w) / 2, h / 2, 0.118, 0.079, h * 0.92, 0.05)
-    box(root, 0xfff6cb, (k * w) / 2, h + 0.069, 0, 0.173, 0.105, 0.22, 0.038)
+    box(root, 0xfff6cb, (k * w) / 2, h + 0.069, 0, 0.173, 0.105, 0.22)
   }
   box(root, colors[1], 0, 0.066, 0, w, 0.129, 0.21)
-  box(root, colors[0], 0, h, -0.27, w, 0.058, 0.068)
+  box(root, colors[0], 0, h, -0.05, w, 0.048, 0.042)
   fuse(root)
   const t = texture(512, 160, (c, W, H) => {
     const grd = c.createLinearGradient(0, 0, 0, H)
-    colors.forEach((s, i) => grd.addColorStop(i / 2, s))
+    for (const [stop, tint] of [
+      [0, colors[0]],
+      [0.09, colors[1] + 'd5'],
+      [0.43, colors[2] + '7a'],
+      [0.77, colors[1] + 'bb'],
+      [1, colors[0]],
+    ])
+      grd.addColorStop(stop, tint)
     c.fillStyle = grd
     c.fillRect(0, 0, W, H)
-    c.fillStyle = '#ffffff1c'
-    for (let i = 0; i < 6; i++) {
-      c.beginPath()
-      c.moveTo(i * 139, 0)
-      c.lineTo(i * 139 - 79, H)
-      c.lineTo(i * 139 - 45, H)
-      c.lineTo(i * 139 + 34, 0)
-      c.fill()
+    const shine = c.createLinearGradient(0, 0, W, 0)
+    for (const [x, a] of [
+      [0, 'ee'],
+      [0.055, '4f'],
+      [0.15, '00'],
+      [0.85, '00'],
+      [0.945, '4f'],
+      [1, 'ee'],
+    ])
+      shine.addColorStop(x, colors[0] + a)
+    c.fillStyle = shine
+    c.fillRect(0, 0, W, H)
+    c.fillStyle = '#ffffff35'
+    for (let i = 0; i < 45; i++) {
+      const x = Math.random() * W
+      c.fillRect(x, H, 2, -Math.random() * H * 0.68)
+      c.fillRect(x, Math.random() * H, 3, 3)
     }
-    c.fillStyle = '#fffad6'
-    c.fillRect(0, 0, W, 6)
-    c.fillRect(0, H - 5, W, 5)
+    c.fillStyle = '#ffffffe0'
+    c.fillRect(0, 0, W, 4)
+    c.fillRect(0, H - 6, W, 6)
+    for (const k of [-1, 1]) {
+      c.strokeStyle = colors[0]
+      c.lineWidth = 6
+      for (let n = 0; n < 2; n++) {
+        const x = W / 2 + (W / 2 - 43 - 25 * n) * k
+        c.beginPath()
+        c.moveTo(x, 57)
+        c.lineTo(x - 19 * k, 80)
+        c.lineTo(x, 103)
+        c.stroke()
+      }
+    }
   })
-  const film = sheet(root, t, w, h, 0, h * 0.5, 0, false, 0.8)
-  film.rotation.x = -0.39
-  sheet(root, radial('#19204c'), w * 1.58, 1.07, 0.34, 0.047, 0.36, true, 0.53)
-  const glow = sheet(root, radial(colors[1]), w * 1.5, 2.2, 0, 0.06, 0.02, true, 0.64)
+  const film = sheet(root, t, w, h, 0, h * 0.5, 0, false, 0.67)
+  film.rotation.x = -0.065
+  const glow = sheet(root, radial(colors[1]), w * 1.48, 1.42, 0, 0.058, 0.018, true, 0.41)
   return { root, film, glow, h }
 }
 export function keg(scene) {
@@ -264,7 +388,7 @@ export function army(renderer, scene) {
   const cam = new T.OrthographicCamera(-0.53, 0.53, 0.53, -0.53, 0.01, 50)
   cam.position.set(0, 6.3, 8)
   cam.lookAt(0, 0.43, 0)
-  atlas.texture.generateMipmaps = true
+  atlas.texture.generateMipmaps = false
   atlas.texture.minFilter = T.LinearMipmapLinearFilter
   const s = new T.Scene()
   lights(s)
@@ -282,7 +406,11 @@ export function army(renderer, scene) {
       renderer.render(s, cam)
     }
     s.remove(m.root)
+    m.root.traverse((part) => part.geometry?.dispose())
   }
+  atlas.texture.generateMipmaps = true
+  renderer.setRenderTarget(atlas)
+  renderer.render(s, cam)
   renderer.setRenderTarget(null)
   renderer.autoClear = true
   const geom = new T.PlaneGeometry(1, 1)
@@ -299,7 +427,7 @@ export function army(renderer, scene) {
   attribute vec4 unit;uniform vec2 boss;
   varying float occ;varying vec2 tc;varying float dist;
   void main(){
-    vec4 v=modelViewMatrix*vec4(unit.x,.398*unit.w,-unit.y,1.);
+    vec4 v=modelViewMatrix*vec4(unit.x,.398*unit.w,-unit.y*${DEPTH},1.);
     v.xy+=position.xy*vec2(.78,1.)*unit.w;
     gl_Position=projectionMatrix*v;
     occ=smoothstep(1.,4.2,distance(boss,unit.xy));dist=unit.y;tc=(vec2(mod(unit.z,8.),floor(unit.z/8.))+vec2(uv.x*.78+.11,uv.y))/vec2(8.,2.);
@@ -313,10 +441,9 @@ export function army(renderer, scene) {
     float foe=step(.5,tc.y);
     vec3 hue=mix(vec3(.005,.38,1.),vec3(.68,.005,.026),foe);
     float depth=smoothstep(8.,38.,dist);
-    vec3 rgb=mix(c.rgb,hue,.08+depth*.55);
+    vec3 rgb=mix(c.rgb*c.rgb,hue,.08+depth*.55);
     rgb*=(1.-depth*.54)*(.42+.58*occ);
-    gl_FragColor=vec4(rgb,1.);
-    #include <colorspace_fragment>
+    gl_FragColor=vec4(sqrt(rgb),1.);
   }`,
     }),
   )
@@ -331,12 +458,68 @@ export function army(renderer, scene) {
       transparent: true,
       depthWrite: false,
       vertexShader: `attribute vec4 unit;varying vec2 tc;varying float dist;
-  void main(){tc=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(unit.x+.11+position.x*.61,.052,-unit.y+.09+position.y*.51,1.);}`,
+  void main(){tc=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(unit.x+.11+position.x*.61,.052,-unit.y*${DEPTH}+.09+position.y*.51,1.);}`,
       fragmentShader: `varying vec2 tc;void main(){gl_FragColor=vec4(.064,.048,.17,.55*(1.-smoothstep(.18,.5,length(tc-.5))));}`,
     }),
   )
   shadows.frustumCulled = false
   scene.add(shadows)
+  // Bake the deep ranks from the same run cycle. Only the contact rows need
+  // separate instances; a curved edge of the distant field follows their movement.
+  const far = new T.WebGLRenderTarget(256, 256, {
+    wrapS: T.RepeatWrapping,
+    wrapT: T.RepeatWrapping,
+    minFilter: T.LinearMipmapLinearFilter,
+    generateMipmaps: true,
+  })
+  const tileScene = new T.Scene()
+  const ortho = new T.OrthographicCamera(-4, 4, 4, -4, 0.1, 50)
+  ortho.position.set(0, 12, 0)
+  ortho.up.set(0, 0, -1)
+  ortho.lookAt(0, 0, 0)
+  const bank = new T.Mesh(geomI, mesh.material)
+  bank.frustumCulled = false
+  tileScene.background = new T.Color('#991636')
+  tileScene.add(bank)
+  let cnt = 0
+  for (let j = 7; j >= -7; j--)
+    for (let k = -9; k <= 9; k++) {
+      const seed = Math.abs(Math.sin(((k + 16) % 16) * 135 + ((j + 12) % 12) * 971))
+      pos.setXYZW(
+        cnt++,
+        k * 0.5 + seed * 0.21,
+        ((j * 8) / 12 + Math.cos(seed * 19) * 0.23) / DEPTH,
+        8 + Math.floor(seed * 7.99),
+        1.28,
+      )
+    }
+  geomI.instanceCount = cnt
+  mesh.material.uniforms.boss.value.set(30, 30)
+  renderer.setRenderTarget(far)
+  renderer.render(tileScene, ortho)
+  renderer.setRenderTarget(null)
+  const ranks = new T.Mesh(
+    new T.PlaneGeometry(90, 80, 150, 10),
+    new T.ShaderMaterial({
+      uniforms: { map: { value: far.texture }, front: { value: 0 }, scroll: { value: 0 } },
+      vertexShader: `
+    uniform float front;uniform float scroll;varying vec2 tc;varying float fade;
+    void main(){
+      float x=position.x,z=14.9+80.*uv.y+front*max(0.,1.-x*x*.023);
+      tc=vec2(x*.14,z*.098+scroll);
+      fade=smoothstep(18.,76.,z);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(x,.22,-z*${DEPTH},1.);
+    }`,
+      fragmentShader: `
+    uniform sampler2D map;varying vec2 tc;varying float fade;
+    void main(){
+      vec3 c=texture2D(map,tc+vec2(.009*sin(tc.y*17.+tc.x*6.),.008*sin(tc.x*32.+tc.y*8.))).rgb;
+      gl_FragColor=vec4(mix(c*vec3(1.08,1.3,1.09),vec3(.52,.069,.15),.08+fade*.91),1.);
+    }`,
+    }),
+  )
+  ranks.frustumCulled = false
+  scene.add(ranks)
   // Skip only sub-cell overlap in the draw list. Simulation still resolves every squad.
   const cells = new Uint8Array(144 * 240)
   return (battle, t) => {
@@ -350,9 +533,10 @@ export function army(renderer, scene) {
         z += battle.front * Math.max(0, 1 - a.x * a.x * 0.023)
         z += Math.max(0, z - 22) * battle.advance * 0.049
       }
-      if (Math.abs(a.x) > 6.6 + 0.245 * z) return
-      if (z > 12 && z < 35) {
-        const id = Math.floor(72 + a.x * 3.7) + 144 * Math.floor(z * 3.7)
+      if (Math.abs(a.x) > 6.9 + 0.31 * z) return
+      if (z > 3.1 && z < 35) {
+        const bin = z > 13 ? 2.7 : 4.2
+        const id = Math.floor(72 + a.x * bin) + 144 * Math.floor(z * bin) + (z > 13 ? 144 * 58 : 0)
         if (cells[id]) return
         cells[id] = 1
       }
@@ -361,7 +545,16 @@ export function army(renderer, scene) {
     for (const a of battle.red) add(a, 8, 1.01)
     for (const a of battle.blue) add(a, 0, 1.02 + Math.max(0, 0.43 - a.age * 2))
     shadowGeo.instanceCount = i
-    for (const a of battle.reserve) add(a, 8, 1.03, battle.advance)
+    const show = !battle.cfg.bone
+    ranks.visible = show
+    if (show) {
+      ranks.material.uniforms.front.value = battle.front
+      ranks.material.uniforms.scroll.value = battle.advance * 0.098 + t * 0.025
+      for (let k = 0; k < Math.min(1210, battle.reserve.length); k++) {
+        const a = battle.reserve[k]
+        if (k < 410 + a.p * 134) add(a, 8, 1.03, battle.advance)
+      }
+    }
     geomI.instanceCount = i
     pos.clearUpdateRanges()
     pos.addUpdateRange(0, i * 4)

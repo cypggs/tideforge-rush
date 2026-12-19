@@ -1,8 +1,34 @@
 import * as T from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
-const paint = new T.MeshPhongMaterial({ vertexColors: true, shininess: 32, specular: 0x29232c })
+// Shade the rigid meshes per vertex. The two fixed world-space lights match
+// the sky and deck colours; animated joints keep their own normal matrices.
+const paint = new T.ShaderMaterial({
+  vertexColors: true,
+  uniforms: { flash: { value: new T.Color(0) } },
+  vertexShader: `
+ uniform vec3 flash;
+ varying vec3 rgb;
+ void main(){
+   vec3 n=normalize(normalMatrix*normal);
+   vec3 key=mat3(viewMatrix)*normalize(vec3(-6.,10.,4.));
+   vec3 sky=mat3(viewMatrix)*vec3(0.,1.,0.);
+   vec3 rim=mat3(viewMatrix)*normalize(vec3(2.,3.,-6.));
+   vec3 ambient=mix(vec3(.10,.12,.25),vec3(.47,.46,.53),dot(n,sky)*.5+.5);
+   vec3 diffuse=ambient+vec3(.84,.76,.59)*max(0.,dot(n,key))+vec3(.4,.37,.32)*max(0.,dot(n,rim));
+   vec4 v=modelViewMatrix*vec4(position,1.);
+   float spec=max(0.,dot(n,normalize(key-normalize(v.xyz))));
+   float gloss=pow(spec,24.)*.12;
+   rgb=color*diffuse+vec3(gloss)+flash;
+   gl_Position=projectionMatrix*v;
+ }`,
+  fragmentShader: `
+ varying vec3 rgb;
+ void main(){
+   gl_FragColor=vec4(sqrt(rgb),1.);
+ }`,
+})
 const ink = 0x18213e,
   steel = 0x435676,
   gold = 0xffad12,
@@ -85,7 +111,7 @@ export function fuse(p) {
     a.push(g)
     p.remove(m)
   }
-  const m = new T.Mesh(mergeGeometries(a), paint)
+  const m = new T.Mesh(mergeVertices(mergeGeometries(a)), paint)
   p.add(m)
   return m
 }
@@ -144,17 +170,7 @@ export function turret(p) {
   tire(root, ice, 0, 0.575, 0, 0.66, 0.051).rotation.x = 1.57
   for (let i = 0; i < 14; i++) {
     const a = (i * Math.PI) / 7
-    box(
-      root,
-      steel,
-      Math.sin(a) * 0.919,
-      0.224,
-      Math.cos(a) * 0.919,
-      0.23,
-      0.22,
-      0.16,
-      0.035,
-    ).rotation.y = a
+    box(root, steel, Math.sin(a) * 0.919, 0.224, Math.cos(a) * 0.919, 0.23, 0.22, 0.16, 0).rotation.y = a
   }
   for (const k of [-1, 1]) {
     box(root, 0x0051d8, k * 0.55, 0.74, 0.01, 0.36, 0.72, 0.99, 0.155)
@@ -283,6 +299,7 @@ export function colossus(p, bone) {
   fuse(body)
   fuse(head)
   const material = paint.clone()
+  material.emissive = material.uniforms.flash.value
   root.traverse((m) => {
     if (m.isMesh) m.material = material
   })

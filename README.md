@@ -36,3 +36,28 @@ npm start
 - `tests/battle.test.js` 涵盖人数守恒、碰撞、增援、胜负和三关通关路径。执行 `node tests/bench.js` 只测逻辑耗时。
 
 依赖 Three.js，MIT 许可文本随构建结果分发。
+
+## 复测首关
+
+[在本机显示帧率](https://cypggs.github.io/tideforge-rush/index.html?fps=1)。普通页面不显示指标。加上 `?fps=1` 后，左上角显示最近 30 帧的平均值，暂停或结算可查看本局平均 FPS 和 P95 帧间隔。仅本地计算，无遥测上传。
+
+首关每轮齐射 4 名，超载时增至 7 名并加速。建议初次尝试先走中路，也可切到右侧击破熔芯桶。第一关每累计 7 人漏防损失 1 格装甲，另两关为 4 人，短暂无敌期间不扣甲。首触前中路上段的红兵原地待命。
+
+```sh
+node tests/players.js src/battle.js 20 8141 after.csv
+git show 5213390:src/battle.js > before.mjs
+node tests/players.js before.mjs 20 8141 before.csv
+```
+
+每版五种操作风格，每种 20 个固定反应特征的模拟玩家，每人独立试玩 3 次。路径包括左中右循环、主守中路、优先右桶、随机换路和长时间停留。每秒最多 12 次瞄准更新，包含指位偏移、速度上限、反应延迟、误判与漏躲。模拟只读取公开预警和当前时间。三次都打，包括已经获胜的玩家。统计分位数只计算胜局。此测试用于比较规则，不代表真实用户的胜率。
+
+## 复测绘制开销
+
+使用 Python Playwright、Chromium 和 Linux Xvfb。每个样本打开新页面，390 × 844、DPR 1、触控模式。首触点在中路，采集约 9.1 秒的动画帧间隔，不开录屏。脚本将输出写入 perflog.json。请在相同图形环境下比较两个版本。
+
+```sh
+git show 5213390:docs/index.html > before.html
+xvfb-run -a python3 tests/browser_perf.py before.html docs/index.html docs/index.html before.html before.html docs/index.html
+```
+
+远排从同一个士兵动作图集烘焙成随接触前沿移动的曲面。近处保留独立队伍、碰撞和投影。烟团按碰撞位置分列复用，效果预算与同帧碰撞次数解耦。设备持续掉帧时独立调低 3D 缓冲分辨率，界面文字保持原分辨率。
