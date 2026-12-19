@@ -1,182 +1,290 @@
 import * as T from 'three'
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
-const paint=new T.MeshPhongMaterial({vertexColors:true,shininess:32,specular:0x29232c})
-const ink=0x18213e,steel=0x435676,gold=0xffad12,lemon=0xffdf49,ice=0x78faff,red=0xf03c26,cream=0xfff2c0
-export function group(p,x=0,y=0,z=0){
- const a=new T.Group();p.add(a);a.position.set(x,y,z);return a
+const paint = new T.MeshPhongMaterial({ vertexColors: true, shininess: 32, specular: 0x29232c })
+const ink = 0x18213e,
+  steel = 0x435676,
+  gold = 0xffad12,
+  lemon = 0xffdf49,
+  ice = 0x78faff,
+  red = 0xf03c26,
+  cream = 0xfff2c0
+export function group(p, x = 0, y = 0, z = 0) {
+  const a = new T.Group()
+  p.add(a)
+  a.position.set(x, y, z)
+  return a
 }
-function put(p,g,c,x,y,z){
- const m=new T.Mesh(g,paint);m.position.set(x,y,z);m.userData.c=c;p.add(m);return m
+function put(p, g, c, x, y, z) {
+  const m = new T.Mesh(g, paint)
+  m.position.set(x, y, z)
+  m.userData.c = c
+  p.add(m)
+  return m
 }
-export function box(p,c,x,y,z,w,h,d,r=0){
- return put(p,r?new RoundedBoxGeometry(w,h,d,1,r):new T.BoxGeometry(w,h,d),c,x,y,z)
+export function box(p, c, x, y, z, w, h, d, r = 0) {
+  return put(p, r ? new RoundedBoxGeometry(w, h, d, 1, r) : new T.BoxGeometry(w, h, d), c, x, y, z)
 }
-export function oval(p,c,x,y,z,w,h,d,n=16){
- const m=put(p,new T.SphereGeometry(1,n,Math.max(5,n*.625|0)),c,x,y,z);m.scale.set(w,h,d);return m
+export function oval(p, c, x, y, z, w, h, d, n = 16) {
+  const m = put(p, new T.SphereGeometry(1, n, Math.max(5, (n * 0.625) | 0)), c, x, y, z)
+  m.scale.set(w, h, d)
+  return m
 }
-export function drum(p,c,x,y,z,r,h,r2=r,n=16){
- return put(p,new T.CylinderGeometry(r,r2,h,n),c,x,y,z)
+export function drum(p, c, x, y, z, r, h, r2 = r, n = 16) {
+  return put(p, new T.CylinderGeometry(r, r2, h, n), c, x, y, z)
 }
-export function tire(p,c,x,y,z,r,t){
- return put(p,new T.TorusGeometry(r,t,7,28),c,x,y,z)
+export function tire(p, c, x, y, z, r, t) {
+  return put(p, new T.TorusGeometry(r, t, 7, 28), c, x, y, z)
 }
 // Tapered sweeps for horns, claws and curved ribs.
-function sweep(p,c,points){
- const curve=new T.CatmullRomCurve3(points.map(([x,y,z])=>new T.Vector3(x,y,z)))
- const n=points.length*4,frames=curve.computeFrenetFrames(n,false),v=[],ix=[]
- for(let i=0;i<=n;i++){
-  const u=i/n*(points.length-1),j=Math.min(points.length-2,Math.floor(u))
-  const r=T.MathUtils.lerp(points[j][3],points[j+1][3],u-j)
-  const pos=curve.getPoint(i/n)
-  for(let k=0;k<10;k++){
-   const a=k*Math.PI/5
-   const b=pos.clone().addScaledVector(frames.normals[i],Math.cos(a)*r).addScaledVector(frames.binormals[i],Math.sin(a)*r)
-   v.push(...b.toArray())
-   if(i){const h=i*10+k,l=i*10+(k+1)%10;ix.push(h-10,l-10,h,h,l-10,l)}
+function sweep(p, c, points) {
+  const curve = new T.CatmullRomCurve3(points.map(([x, y, z]) => new T.Vector3(x, y, z)))
+  const n = points.length * 4,
+    frames = curve.computeFrenetFrames(n, false),
+    v = [],
+    ix = []
+  for (let i = 0; i <= n; i++) {
+    const u = (i / n) * (points.length - 1),
+      j = Math.min(points.length - 2, Math.floor(u))
+    const r = T.MathUtils.lerp(points[j][3], points[j + 1][3], u - j)
+    const pos = curve.getPoint(i / n)
+    for (let k = 0; k < 10; k++) {
+      const a = (k * Math.PI) / 5
+      const b = pos
+        .clone()
+        .addScaledVector(frames.normals[i], Math.cos(a) * r)
+        .addScaledVector(frames.binormals[i], Math.sin(a) * r)
+      v.push(...b.toArray())
+      if (i) {
+        const h = i * 10 + k,
+          l = i * 10 + ((k + 1) % 10)
+        ix.push(h - 10, l - 10, h, h, l - 10, l)
+      }
+    }
   }
- }
- const g=new T.BufferGeometry()
- g.setAttribute('position',new T.Float32BufferAttribute(v,3));g.setIndex(ix);g.computeVertexNormals()
- return put(p,g,c,0,0,0)
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(v, 3))
+  g.setIndex(ix)
+  g.computeVertexNormals()
+  return put(p, g, c, 0, 0, 0)
 }
 // Flatten rigid parts into one draw call per joint.
-export function fuse(p){
- const a=[]
- for(const m of [...p.children]){
-  if(m.userData.c===undefined)continue
-  m.updateMatrix()
-  const g=m.geometry.index?m.geometry.toNonIndexed():m.geometry
-  g.applyMatrix4(m.matrix);g.deleteAttribute('uv')
-  const c=new T.Color(m.userData.c),colors=new Float32Array(g.attributes.position.count*3)
-  for(let i=0;i<colors.length;i+=3)c.toArray(colors,i)
-  g.setAttribute('color',new T.BufferAttribute(colors,3))
-  a.push(g);p.remove(m)
- }
- const m=new T.Mesh(mergeGeometries(a),paint);p.add(m);return m
-}
-export function soldier(p,foe){
- const base=foe?0xe91738:0x0089ff,brim=foe?0xff482c:0x16d8ff,dark=foe?0x750930:0x1036ad
- const root=group(p),body=group(root,0,.32)
- oval(body,base,0,.03,0,.173,.19,.13,10)
- oval(body,base,0,.257,0,.231,.214,.203,12)
- box(body,ink,0,.246,.144,.39,.19,.16,.076)
- box(body,brim,0,.38,0,.08,.175,.401,.035)
- box(body,dark,0,.022,-.116,.21,.23,.11,.033)
- box(body,brim,0,.07,-.172,.119,.061,.016)
- const legs=[],arms=[]
- for(const k of [-1,1]){
-  oval(body,foe?lemon:ice,k*.078,.25,.222,.029,.058,.02,8)
-  drum(body,dark,k*.214,.243,0,.081,.052,.081,8).rotation.z=1.57
-  if(foe)sweep(body,cream,[[k*.15,.35,0,.061],[k*.21,.413,0,.048],[k*.212,.52,0,.001]])
-  const leg=group(root,k*.088,.245,0),arm=group(body,k*.168,.119,0)
-  oval(arm,base,0,-.089,0,.064,.109,.067,8)
-  oval(arm,dark,0,-.164,.016,.07,.075,.072,8)
-  oval(leg,dark,0,-.079,0,.069,.118,.072,8)
-  oval(leg,base,0,-.169,.027,.08,.078,.106,8)
-  legs.push(leg);arms.push(arm);fuse(leg);fuse(arm)
- }
- fuse(body)
- return {root,pose(a){
-  body.position.y=.32+Math.abs(Math.sin(a))*.045
-  body.rotation.x=.19; body.rotation.y=.18*Math.sin(a)
-  legs[0].rotation.x=arms[1].rotation.x=Math.sin(a)*.9
-  legs[1].rotation.x=arms[0].rotation.x=-Math.sin(a)*.9
- }}
-}
-export function turret(p){
- const root=group(p),tube=group(root,0,.8,0)
- drum(root,ink,0,.16,0,.87,.32,1.02,24)
- drum(root,gold,0,.31,0,.91,.13)
- drum(root,0x046cf8,0,.46,0,.73,.26,.88)
- tire(root,ice,0,.575,0,.66,.051).rotation.x=1.57
- for(let i=0;i<14;i++){
-  const a=i*Math.PI/7
-  box(root,steel,Math.sin(a)*.919,.224,Math.cos(a)*.919,.23,.22,.16,.035).rotation.y=a
- }
- for(const k of [-1,1]){
-  box(root,0x0051d8,k*.55,.74,.01,.36,.72,.99,.155)
-  box(root,ice,k*.55,1.1,0,.119,.05,.59,.02)
-  drum(root,gold,k*.74,.8,0,.192,.066).rotation.z=1.57
- }
- oval(tube,0x0399ff,0,.06,.24,.54,.56,.55)
- const pipe=(c,s,r,h)=>{drum(tube,c,0,.12,-s,r,h).rotation.x=1.57}
- pipe(ink,.64,.443,1.1);pipe(0x05a3ff,.4,.498,.67);pipe(gold,.77,.514,.131)
- pipe(steel,1.04,.532,.26);pipe(ice,1.18,.528,.061);pipe(ink,1.23,.426,.054)
- box(tube,cream,0,.62,.11,.136,.092,.62,.04)
- for(const k of [-1,1])box(tube,ice,k*.205,.31,.708,.26,.084,.075,.03).rotation.z=k*.21
- fuse(root);fuse(tube);return {root,tube}
-}
-export function colossus(p,bone){
- const root=group(p),body=group(root,0,2.79,0),head=group(body,0,bone?2.66:1.24,.64)
- const arms=[],legs=[]
- if(bone){
-  oval(head,cream,0,.16,0,1.25,1.18,1.01)
-  box(head,cream,0,-.41,.47,1.87,1.21,1.34,.43)
-  box(head,0x3a1932,0,-1,.64,1.57,.56,.9,.22)
-  box(head,0xf1bc7a,0,-1.26,.64,1.74,.36,1.14,.15)
-  for(let i=-3;i<=3;i++){
-   box(head,cream,i*.218,-.931,1.114,.188,.32,.225,.07)
-   box(head,cream,i*.218,-1.152,1.13,.185,.194,.22,.029)
+export function fuse(p) {
+  const a = []
+  for (const m of [...p.children]) {
+    if (m.userData.c === undefined) continue
+    m.updateMatrix()
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry
+    g.applyMatrix4(m.matrix)
+    g.deleteAttribute('uv')
+    const c = new T.Color(m.userData.c),
+      colors = new Float32Array(g.attributes.position.count * 3)
+    for (let i = 0; i < colors.length; i += 3) c.toArray(colors, i)
+    g.setAttribute('color', new T.BufferAttribute(colors, 3))
+    a.push(g)
+    p.remove(m)
   }
-  oval(head,ink,0,-.47,1.109,.16,.23,.077)
-  oval(body,0x771334,0,.21,0,2,2.04,1.43)
-  oval(body,red,0,.27,.3,1.84,1.9,1.43)
-  oval(body,gold,0,.29,.73,1.63,1.7,1.1)
-  sweep(body,cream,[[0,2,.34,.29],[0,1.4,1.6,.24],[0,.35,1.95,.18],[0,-1.34,1.56,.12]])
- }else{
-  oval(body,ink,0,-.16,0,1.63,1.49,1.23)
-  box(body,gold,0,.17,0,3.75,2.27,2.4,.62)
-  box(body,0xe55315,0,-.7,0,3.08,.64,2.48,.32)
-  for(let i=0;i<3;i++)box(body,steel,0,-.99-i*.21,.51,1.77-i*.17,.17,1.27,.07)
-  box(head,ink,0,0,.12,2.15,1.54,1.87,.46)
-  box(head,gold,0,.55,.08,2.27,.8,1.99,.31)
-  box(head,red,0,.88,.02,.38,.37,1.78,.11)
-  box(head,steel,0,-.56,.9,1.27,.7,.87,.21)
-  box(head,ink,0,-.55,1.319,.93,.27,.11,.055)
-  tire(head,gold,0,-.825,1.37,.315,.071)
- }
- for(const k of [-1,1]){
-  const arm=group(body,k*2.04,.61,0),leg=group(root,k*.99,1.52,0)
-  arms.push(arm);legs.push(leg)
-  if(bone){
-   oval(head,0x392034,k*.544,.053,.916,.484,.476,.24)
-   oval(head,0xff5920,k*.536,.01,1.107,.23,.236,.084)
-   oval(head,lemon,k*.543,.012,1.18,.112,.145,.041)
-   box(head,cream,k*.59,.475,1.023,1.11,.253,.294,.116).rotation.z=k*.36
-   for(let i=0;i<5;i++){
-    const y=1.68-i*.62,r=2.49-Math.abs(i-2)*.216
-    sweep(body,cream,[[k*.12,y,1.69,.145],[k*(r*.56),y-.34,1.67,.154],[k*r,y-.16,.62,.18],[k*(r*.89),y+.25,-.68,.174],[0,y+.21,-1.09,.125]])
-   }
-   sweep(arm,cream,[[0,0,0,.41],[k*.55,-1.2,0,.18],[k*.79,-2.36,.7,.38],[k*.56,-2.68,1.52,.28]])
-   for(let j=0;j<4;j++)sweep(arm,cream,[[k*(.36+j*.19),-2.69,1.53,.135],[k*(.28+j*.21),-2.86,1.98,.123],[k*(.21+j*.2),-3.28,2.17,.05]])
-  }else{
-   box(head,0xff4322,k*.491,.008,1.061,.736,.236,.09,.04).rotation.z=k*.255
-   box(head,0xfffc7c,k*.48,.022,1.115,.558,.09,.055).rotation.z=k*.255
-   box(body,lemon,k*1.17,.544,1.189,1.58,.297,.13,.064).rotation.z=k*.32
-   drum(body,steel,k*1.37,1.35,-.65,.405,1.85)
-   drum(body,red,k*1.37,2.29,-.65,.408,.14)
-   drum(body,ink,k*1.37,2.371,-.65,.269,.033)
-   oval(arm,ink,0,-.79,0,.67,1.36,.72)
-   box(arm,gold,k*.13,0,0,1.85,1.56,2.04,.46)
-   box(arm,lemon,k*.13,.63,0,1.51,.37,1.79,.158)
-   for(let j=-1;j<=1;j++)box(arm,ink,k*.13+j*.32,-.1,1.023,.155,.481,.066,.028).rotation.z=-.31
-   drum(arm,red,k*.37,-1.55,.44,1.041,1.09,1.112,12)
-   drum(arm,gold,k*.37,-1.945,.44,1.13,.16,1.13,12)
-   box(arm,ink,k*.37,-2.49,.54,1.81,1.31,1.71,.37)
-   for(let i=-1;i<=1;i++)box(arm,steel,k*.37+i*.515,-2.54,1.257,.47,.89,.42,.138)
-   box(arm,steel,-k*.465,-2.286,.727,.56,.86,.74,.18)
-   box(leg,ink,0,-.65,0,1.23,1.76,1.43,.26)
-   box(leg,gold,0,-.94,.22,1.43,.83,1.75,.215)
-   box(leg,steel,0,-1.29,.43,1.46,.45,1.687,.126)
-   fuse(leg)
+  const m = new T.Mesh(mergeGeometries(a), paint)
+  p.add(m)
+  return m
+}
+export function soldier(p, foe) {
+  const base = foe ? 0xe91738 : 0x0089ff,
+    brim = foe ? 0xff482c : 0x16d8ff,
+    dark = foe ? 0x750930 : 0x1036ad
+  const root = group(p),
+    body = group(root, 0, 0.32)
+  oval(body, base, 0, 0.03, 0, 0.173, 0.19, 0.13, 10)
+  oval(body, base, 0, 0.257, 0, 0.231, 0.214, 0.203, 12)
+  box(body, ink, 0, 0.246, 0.144, 0.39, 0.19, 0.16, 0.076)
+  box(body, brim, 0, 0.38, 0, 0.08, 0.175, 0.401, 0.035)
+  box(body, dark, 0, 0.022, -0.116, 0.21, 0.23, 0.11, 0.033)
+  box(body, brim, 0, 0.07, -0.172, 0.119, 0.061, 0.016)
+  const legs = [],
+    arms = []
+  for (const k of [-1, 1]) {
+    oval(body, foe ? lemon : ice, k * 0.078, 0.25, 0.222, 0.029, 0.058, 0.02, 8)
+    drum(body, dark, k * 0.214, 0.243, 0, 0.081, 0.052, 0.081, 8).rotation.z = 1.57
+    if (foe)
+      sweep(body, cream, [
+        [k * 0.15, 0.35, 0, 0.061],
+        [k * 0.21, 0.413, 0, 0.048],
+        [k * 0.212, 0.52, 0, 0.001],
+      ])
+    const leg = group(root, k * 0.088, 0.245, 0),
+      arm = group(body, k * 0.168, 0.119, 0)
+    oval(arm, base, 0, -0.089, 0, 0.064, 0.109, 0.067, 8)
+    oval(arm, dark, 0, -0.164, 0.016, 0.07, 0.075, 0.072, 8)
+    oval(leg, dark, 0, -0.079, 0, 0.069, 0.118, 0.072, 8)
+    oval(leg, base, 0, -0.169, 0.027, 0.08, 0.078, 0.106, 8)
+    legs.push(leg)
+    arms.push(arm)
+    fuse(leg)
+    fuse(arm)
   }
-  sweep(head,bone?0xd87548:cream,[[k*.86,.44,0,.391],[k*1.46,.55,.13,.295],[k*1.82,1.041,.27,.17],[k*1.9,1.59,.22,.003]])
-  fuse(arm)
- }
- fuse(body);fuse(head)
- const material=paint.clone()
- root.traverse(m=>{if(m.isMesh)m.material=material})
- return {root,body,head,arms,legs,material}
+  fuse(body)
+  return {
+    root,
+    pose(a) {
+      body.position.y = 0.32 + Math.abs(Math.sin(a)) * 0.045
+      body.rotation.x = 0.19
+      body.rotation.y = 0.18 * Math.sin(a)
+      legs[0].rotation.x = arms[1].rotation.x = Math.sin(a) * 0.9
+      legs[1].rotation.x = arms[0].rotation.x = -Math.sin(a) * 0.9
+    },
+  }
+}
+export function turret(p) {
+  const root = group(p),
+    tube = group(root, 0, 0.8, 0)
+  drum(root, ink, 0, 0.16, 0, 0.87, 0.32, 1.02, 24)
+  drum(root, gold, 0, 0.31, 0, 0.91, 0.13)
+  drum(root, 0x046cf8, 0, 0.46, 0, 0.73, 0.26, 0.88)
+  tire(root, ice, 0, 0.575, 0, 0.66, 0.051).rotation.x = 1.57
+  for (let i = 0; i < 14; i++) {
+    const a = (i * Math.PI) / 7
+    box(
+      root,
+      steel,
+      Math.sin(a) * 0.919,
+      0.224,
+      Math.cos(a) * 0.919,
+      0.23,
+      0.22,
+      0.16,
+      0.035,
+    ).rotation.y = a
+  }
+  for (const k of [-1, 1]) {
+    box(root, 0x0051d8, k * 0.55, 0.74, 0.01, 0.36, 0.72, 0.99, 0.155)
+    box(root, ice, k * 0.55, 1.1, 0, 0.119, 0.05, 0.59, 0.02)
+    drum(root, gold, k * 0.74, 0.8, 0, 0.192, 0.066).rotation.z = 1.57
+  }
+  oval(tube, 0x0399ff, 0, 0.06, 0.24, 0.54, 0.56, 0.55)
+  const pipe = (c, s, r, h) => {
+    drum(tube, c, 0, 0.12, -s, r, h).rotation.x = 1.57
+  }
+  pipe(ink, 0.64, 0.443, 1.1)
+  pipe(0x05a3ff, 0.4, 0.498, 0.67)
+  pipe(gold, 0.77, 0.514, 0.131)
+  pipe(steel, 1.04, 0.532, 0.26)
+  pipe(ice, 1.18, 0.528, 0.061)
+  pipe(ink, 1.23, 0.426, 0.054)
+  box(tube, cream, 0, 0.62, 0.11, 0.136, 0.092, 0.62, 0.04)
+  for (const k of [-1, 1])
+    box(tube, ice, k * 0.205, 0.31, 0.708, 0.26, 0.084, 0.075, 0.03).rotation.z = k * 0.21
+  fuse(root)
+  fuse(tube)
+  return { root, tube }
+}
+export function colossus(p, bone) {
+  const root = group(p),
+    body = group(root, 0, 2.79, 0),
+    head = group(body, 0, bone ? 2.66 : 1.24, 0.64)
+  const arms = [],
+    legs = []
+  if (bone) {
+    oval(head, cream, 0, 0.16, 0, 1.25, 1.18, 1.01)
+    box(head, cream, 0, -0.41, 0.47, 1.87, 1.21, 1.34, 0.43)
+    box(head, 0x3a1932, 0, -1, 0.64, 1.57, 0.56, 0.9, 0.22)
+    box(head, 0xf1bc7a, 0, -1.26, 0.64, 1.74, 0.36, 1.14, 0.15)
+    for (let i = -3; i <= 3; i++) {
+      box(head, cream, i * 0.218, -0.931, 1.114, 0.188, 0.32, 0.225, 0.07)
+      box(head, cream, i * 0.218, -1.152, 1.13, 0.185, 0.194, 0.22, 0.029)
+    }
+    oval(head, ink, 0, -0.47, 1.109, 0.16, 0.23, 0.077)
+    oval(body, 0x771334, 0, 0.21, 0, 2, 2.04, 1.43)
+    oval(body, red, 0, 0.27, 0.3, 1.84, 1.9, 1.43)
+    oval(body, gold, 0, 0.29, 0.73, 1.63, 1.7, 1.1)
+    sweep(body, cream, [
+      [0, 2, 0.34, 0.29],
+      [0, 1.4, 1.6, 0.24],
+      [0, 0.35, 1.95, 0.18],
+      [0, -1.34, 1.56, 0.12],
+    ])
+  } else {
+    oval(body, ink, 0, -0.16, 0, 1.63, 1.49, 1.23)
+    box(body, gold, 0, 0.17, 0, 3.75, 2.27, 2.4, 0.62)
+    box(body, 0xe55315, 0, -0.7, 0, 3.08, 0.64, 2.48, 0.32)
+    for (let i = 0; i < 3; i++)
+      box(body, steel, 0, -0.99 - i * 0.21, 0.51, 1.77 - i * 0.17, 0.17, 1.27, 0.07)
+    box(head, ink, 0, 0, 0.12, 2.15, 1.54, 1.87, 0.46)
+    box(head, gold, 0, 0.55, 0.08, 2.27, 0.8, 1.99, 0.31)
+    box(head, red, 0, 0.88, 0.02, 0.38, 0.37, 1.78, 0.11)
+    box(head, steel, 0, -0.56, 0.9, 1.27, 0.7, 0.87, 0.21)
+    box(head, ink, 0, -0.55, 1.319, 0.93, 0.27, 0.11, 0.055)
+    tire(head, gold, 0, -0.825, 1.37, 0.315, 0.071)
+  }
+  for (const k of [-1, 1]) {
+    const arm = group(body, k * 2.04, 0.61, 0),
+      leg = group(root, k * 0.99, 1.52, 0)
+    arms.push(arm)
+    legs.push(leg)
+    if (bone) {
+      oval(head, 0x392034, k * 0.544, 0.053, 0.916, 0.484, 0.476, 0.24)
+      oval(head, 0xff5920, k * 0.536, 0.01, 1.107, 0.23, 0.236, 0.084)
+      oval(head, lemon, k * 0.543, 0.012, 1.18, 0.112, 0.145, 0.041)
+      box(head, cream, k * 0.59, 0.475, 1.023, 1.11, 0.253, 0.294, 0.116).rotation.z = k * 0.36
+      for (let i = 0; i < 5; i++) {
+        const y = 1.68 - i * 0.62,
+          r = 2.49 - Math.abs(i - 2) * 0.216
+        sweep(body, cream, [
+          [k * 0.12, y, 1.69, 0.145],
+          [k * (r * 0.56), y - 0.34, 1.67, 0.154],
+          [k * r, y - 0.16, 0.62, 0.18],
+          [k * (r * 0.89), y + 0.25, -0.68, 0.174],
+          [0, y + 0.21, -1.09, 0.125],
+        ])
+      }
+      sweep(arm, cream, [
+        [0, 0, 0, 0.41],
+        [k * 0.55, -1.2, 0, 0.18],
+        [k * 0.79, -2.36, 0.7, 0.38],
+        [k * 0.56, -2.68, 1.52, 0.28],
+      ])
+      for (let j = 0; j < 4; j++)
+        sweep(arm, cream, [
+          [k * (0.36 + j * 0.19), -2.69, 1.53, 0.135],
+          [k * (0.28 + j * 0.21), -2.86, 1.98, 0.123],
+          [k * (0.21 + j * 0.2), -3.28, 2.17, 0.05],
+        ])
+    } else {
+      box(head, 0xff4322, k * 0.491, 0.008, 1.061, 0.736, 0.236, 0.09, 0.04).rotation.z = k * 0.255
+      box(head, 0xfffc7c, k * 0.48, 0.022, 1.115, 0.558, 0.09, 0.055).rotation.z = k * 0.255
+      box(body, lemon, k * 1.17, 0.544, 1.189, 1.58, 0.297, 0.13, 0.064).rotation.z = k * 0.32
+      drum(body, steel, k * 1.37, 1.35, -0.65, 0.405, 1.85)
+      drum(body, red, k * 1.37, 2.29, -0.65, 0.408, 0.14)
+      drum(body, ink, k * 1.37, 2.371, -0.65, 0.269, 0.033)
+      oval(arm, ink, 0, -0.79, 0, 0.67, 1.36, 0.72)
+      box(arm, gold, k * 0.13, 0, 0, 1.85, 1.56, 2.04, 0.46)
+      box(arm, lemon, k * 0.13, 0.63, 0, 1.51, 0.37, 1.79, 0.158)
+      for (let j = -1; j <= 1; j++)
+        box(arm, ink, k * 0.13 + j * 0.32, -0.1, 1.023, 0.155, 0.481, 0.066, 0.028).rotation.z = -0.31
+      drum(arm, red, k * 0.37, -1.55, 0.44, 1.041, 1.09, 1.112, 12)
+      drum(arm, gold, k * 0.37, -1.945, 0.44, 1.13, 0.16, 1.13, 12)
+      box(arm, ink, k * 0.37, -2.49, 0.54, 1.81, 1.31, 1.71, 0.37)
+      for (let i = -1; i <= 1; i++)
+        box(arm, steel, k * 0.37 + i * 0.515, -2.54, 1.257, 0.47, 0.89, 0.42, 0.138)
+      box(arm, steel, -k * 0.465, -2.286, 0.727, 0.56, 0.86, 0.74, 0.18)
+      box(leg, ink, 0, -0.65, 0, 1.23, 1.76, 1.43, 0.26)
+      box(leg, gold, 0, -0.94, 0.22, 1.43, 0.83, 1.75, 0.215)
+      box(leg, steel, 0, -1.29, 0.43, 1.46, 0.45, 1.687, 0.126)
+      fuse(leg)
+    }
+    sweep(head, bone ? 0xd87548 : cream, [
+      [k * 0.86, 0.44, 0, 0.391],
+      [k * 1.46, 0.55, 0.13, 0.295],
+      [k * 1.82, 1.041, 0.27, 0.17],
+      [k * 1.9, 1.59, 0.22, 0.003],
+    ])
+    fuse(arm)
+  }
+  fuse(body)
+  fuse(head)
+  const material = paint.clone()
+  root.traverse((m) => {
+    if (m.isMesh) m.material = material
+  })
+  return { root, body, head, arms, legs, material }
 }
