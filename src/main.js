@@ -510,7 +510,7 @@ function menu() {
   paused = true
   pointer = null
   $('h1').textContent = done ? (won ? '突破成功' : '防线失守') : '已暂停'
-  $('p').innerText = done
+  let summary = done
     ? '歼敌 ' +
       game.kills +
       '  ·  闪避 ' +
@@ -523,13 +523,14 @@ function menu() {
   if (measure && intervals.length) {
     const sorted = intervals.slice().sort((a, b) => a - b)
     const avg = (intervals.length * 1000) / intervals.reduce((a, b) => a + b, 0)
-    $('p').innerText +=
+    summary +=
       '\n' +
       avg.toFixed(1) +
       ' FPS · P95 ' +
       sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(1) +
       ' ms'
   }
+  $('p').innerText = summary
   $('#next').textContent = done ? (won ? '下一关  ›' : '再来一次') : '继续战斗'
   $('#retry').style.display = done && !won ? 'none' : 'block'
   panel.className = 'show'
