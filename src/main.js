@@ -4,12 +4,13 @@ import {group,turret,colossus} from './models.js'
 import {lights,army,arena,keg,portal,radial,sheet} from './world.js'
 const $=s=>document.querySelector(s)
 const hud=$('#hud'),ctx=hud.getContext('2d'),panel=$('#panel')
-const renderer=new T.WebGLRenderer({canvas:$('#game'),antialias:true,alpha:false,powerPreference:'high-performance'})
+const renderer=new T.WebGLRenderer({canvas:$('#game'),antialias:false,alpha:false,powerPreference:'high-performance'})
 const cam=new T.PerspectiveCamera(65,1,.1,115),scene=new T.Scene()
 lights(scene)
 const drawArmy=army(renderer,scene)
 const shadow=radial('#11142f')
 let game,boss,gun,level,world,barrel,portals,shade,stage=0
+let quality=1.85,frames=0,elapsedWindow=0
 let H,W=420,time=0,last=performance.now(),acc=0,paused=false,endAt=0
 let fx=[],msg='',until=0,pointer=null,audio,muted=false,played={},held=0
 try{stage=+localStorage.tideforgeLevel||0;muted=localStorage.tideforgeMuted==='1'}catch{}
@@ -36,7 +37,7 @@ function burst(type,x,s,g){
  if(notices[type]){msg=notices[type];until=time+.86}
  if(['quake','boom','hurt'].includes(type)&&navigator.vibrate)navigator.vibrate(32)
  if(type==='warn'||type==='boost'||type==='dodge'||type==='hurt'||type==='rage')return
- if((type==='poof'||type==='hit')&&fx.length>115)return
+ if(type==='hit'&&fx.length>45||type==='poof'&&fx.length>145)return
  if(type==='gate'||type==='flood'){
   fx.push({kind:'ring',x,s,y:.13,start:time,life:.38,color:g.n>10?'#fff284':'#aeffff'})
  }
@@ -47,6 +48,7 @@ function burst(type,x,s,g){
  }
 }
 function reset(){
+ held=0
  if(level){
   scene.remove(level)
   level.traverse(m=>{
@@ -66,9 +68,9 @@ function reset(){
 function resize(){
  const w=hud.clientWidth,h=hud.clientHeight
  H=W*h/w
- hud.width=W*2;hud.height=Math.round(H*2);ctx.setTransform(2,0,0,2,0,0)
+ const rd=clamp(devicePixelRatio,1,2);hud.width=W*rd;hud.height=Math.round(H*rd);ctx.setTransform(rd,0,0,rd,0,0)
  cam.aspect=w/h;cam.fov=2*Math.atan(Math.max(.59,.308/cam.aspect))*180/Math.PI;cam.updateProjectionMatrix()
- renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.85,850/w));renderer.setSize(w,h,false)
+ renderer.setPixelRatio(Math.min(window.devicePixelRatio,quality,850/w));renderer.setSize(w,h,false)
 }
 const vec=new T.Vector3()
 function project(x,y,s){
@@ -100,9 +102,11 @@ function effects(){
   const [x,y]=project(a.x+t*a.vx,a.y+t*(a.vy-t*5),a.s+t*a.vs)
   const r=(1-u*.7)*(a.kind==='shot'?6:4)
   if(a.kind==='poof'){
-   circle(x,y,4+u*5,'#d7e3ffb0');circle(x-1,y-2,3+u*4,'#fffc')
+   circle(x,y,6+u*5,'#c2d3ffbc');circle(x-1,y-2,5+u*4,'#fffe')
   }else{
-   ctx.fillStyle=a.color;ctx.fillRect(x-r*.5,y-r*.5,r,r*1.6)
+   ctx.fillStyle=a.color
+   if(a.kind==='hit')circle(x,y,r*.78,'#ffeda9')
+   else ctx.fillRect(x-r*.5,y-r*.5,r,r*1.6)
   }
  }
  ctx.globalAlpha=1
@@ -131,25 +135,53 @@ function drawHUD(){
   const [xx,yy]=project(3.61,1.55,6.6)
   ctx.beginPath();ctx.moveTo(xx,yy-16);ctx.bezierCurveTo(xx+16,yy-1,xx+12,yy+10,xx,yy+11);ctx.bezierCurveTo(xx-14,yy+11,xx-11,yy-1,xx-8,yy-6);ctx.lineTo(xx-5,yy-2);ctx.closePath();ctx.fillStyle='#ff9422';ctx.fill();circle(xx,yy+4,5,'#fff172')
  }
+ if(cfg.bone&&b.hp>0){
+  const [x,y]=project(b.x,b.jump+3.6,b.s-2.56)
+  const c=ctx.createRadialGradient(x,y,3,x,y,58)
+  c.addColorStop(0,'#fff692ef');c.addColorStop(.39,'#ff94218f');c.addColorStop(1,'#ff2a0000')
+  ctx.fillStyle=c;ctx.fillRect(x-59,y-59,118,118)
+  label('+99',x,y,21+Math.sin(time*5)*1.5,'#fffca8',4)
+ }
+ if(b.rage||game.burn>0){
+  const [x,y]=project(b.x,2.3,b.s)
+  const g=ctx.createRadialGradient(x,y,15,x,y,143)
+  g.addColorStop(0,'#ff600000');g.addColorStop(.6,'#ff73002f');g.addColorStop(1,'#ff700000')
+  ctx.fillStyle=g;ctx.fillRect(x-150,y-150,300,300)
+  for(let i=0;i<28;i++){
+   const u=(time*1.6+i*.43)%1
+   const ex=x+Math.sin(i*481.28)*(94-19*u)
+   ctx.fillStyle=i%2?'#ffce00':'#ff6600'
+   ctx.fillRect(ex,y+37-u*151,4*(1-u),11*(1-u))
+  }
+ }
  effects()
- const [bx,by]=project(b.x,cfg.bone?7.69:5.87,b.s)
- const bw=clamp(294-b.s*6,137,243),barY=Math.max(82,by-13),barX=clamp(bx,bw/2+7,W-bw/2-7)
+ if(b.slam>0){
+  const t=1-b.slam/.6
+  ctx.globalAlpha=1-t
+  const [x,y]=project(b.target,.23,b.s*(1-t))
+  ctx.beginPath();ctx.ellipse(x,y,35+60*t,11+26*t,0,0,Math.PI*2)
+  ctx.strokeStyle='#ff7312';ctx.lineWidth=12;ctx.stroke();ctx.strokeStyle='#fff5ac';ctx.lineWidth=5;ctx.stroke()
+  ctx.globalAlpha=1
+ }
+ const [bx,by]=project(b.x,cfg.bone?10.08:7.46,b.s)
+ const top=Math.max(12,$('nav').offsetTop*W/hud.clientWidth)
+ const high=by<top+78
+ const bw=high?128:clamp(294-b.s*6,137,243),barY=high?top+16:by-13,barX=high?207:clamp(bx,bw/2+7,W-bw/2-7)
  rect(barX-bw/2-3,barY-3,bw+6,21,8,'#1d1237')
  if(b.hp>0)rect(barX-bw/2,barY,bw*b.hp/game.max,15,5,b.rage?'#ff6315':'#ff244b')
- label(Math.ceil(b.hp).toLocaleString('en'),barX,barY+5,25,'white',5)
- if(b.rage)label('狂暴',barX,barY-20,16,'#ffe045',4)
+ label(Math.ceil(b.hp).toLocaleString('en'),barX,barY+6,high?21:25,'white',4)
+ if(b.rage&&b.hp>0)label('狂暴',barX,barY-20,16,'#ffe045',4)
  if(game.inv>.4||b.rage){
   const g=ctx.createRadialGradient(210,H/2,H*.34,210,H/2,H*.55)
   g.addColorStop(0,'#ff000000');g.addColorStop(1,game.inv>.4?'#f20a1fcb':'#f50e154e');ctx.fillStyle=g;ctx.fillRect(0,0,W,H)
  }
  const fade=ctx.createLinearGradient(0,0,0,H)
- fade.addColorStop(0,'#161233b0');fade.addColorStop(.148,'#13234a00');fade.addColorStop(.85,'#14193700');fade.addColorStop(1,'#0c1426e6')
+ fade.addColorStop(0,'#16123373');fade.addColorStop(.148,'#13234a00');fade.addColorStop(.85,'#14193700');fade.addColorStop(1,'#0c1426e6')
  ctx.fillStyle=fade;ctx.fillRect(0,0,W,H)
- const top=Math.max(12,$('nav').offsetTop*W/hud.clientWidth)
- rect(12,top,136,45,16,'#101938e0')
+ rect(12,top,high?110:136,45,16,'#101938e0')
  rect(16,top+4,42,37,13,'#00b5ed')
  label(String(stage+1).padStart(2,'0'),37,top+23,20,'white',2)
- label(cfg.name,99,top+22,16,'#fff',0)
+ label(cfg.name,high?85:99,top+22,high?13:16,'#fff',0)
  const y=H-43
  rect(13,y-18,114,36,17,'#121b3cea')
  for(let i=0;i<3;i++)label('♥',37+i*32,y+1,25,i<hearts?'#ff3f61':'#525775',2)
@@ -159,7 +191,7 @@ function drawHUD(){
  if(energy)rect(150,y-8,243*energy,16,8,boost?'#ff8e0b':'#10eaff')
  label(boost?'三连速射':'超载  '+Math.round(energy*100)+'%',272,y+1,15,'#fff',3)
  if(!game.live&&!game.result){
-  const yy=H*.73
+  const yy=H*.717
   rect(76,yy-24,268,48,24,'#15163edc')
   label('按住左右滑动 · 自动出兵',210,yy+1,18,'#fff',2)
   for(const k of [-1,1])label(k===1?'›':'‹',210+k*(145+6*Math.sin(time*6)),yy-2,42,'#ffdf46',5)
@@ -167,28 +199,28 @@ function drawHUD(){
 }
 function render(){
  const b=game.boss,shake=game.shake**2
- const pos=game.x*.28
- cam.position.set(pos+shake*Math.sin(time*123),16.8+shake*Math.cos(time*72),5.8)
- cam.rotation.order='YXZ';cam.rotation.set(-.855,pos*.03,0)
+ const pos=game.x*.46-1.14
+ cam.position.set(pos+shake*Math.sin(time*123),16.8+Math.max(0,(b.s-16)*.08)+shake*Math.cos(time*72),5.8)
+ cam.rotation.order='YXZ';cam.rotation.set(-.855,pos*.056,0)
  gun.root.position.x=game.x;gun.tube.position.z=game.recoil*.19
  gun.root.rotation.y=(game.x-game.aim)*.084
  gun.root.visible=!game.inv||Math.sin(time*31)>-.53
  const k=Math.sin(time*5),warn=b.mode==='warn',u=warn?b.land-game.time:0
  boss.root.position.set(b.x,b.jump,-b.s)
- boss.root.scale.setScalar(game.cfg.bone?1.32:1.06)
+ boss.root.scale.setScalar(game.cfg.bone?1.31:1.15)
  boss.body.position.y=2.79+Math.abs(k)*.13-b.slam*.91
  boss.body.rotation.set(.13+(warn?.09:0)+b.slam*.41,Math.sin(time*2.5)*.087,k*.039)
- boss.head.rotation.x=.21+Math.sin(time*4)*.079
+ boss.head.rotation.x=-.18+Math.sin(time*4)*.079
  boss.arms.forEach((arm,i)=>{
-  arm.rotation.x=warn?Math.min(2.59,u*6):.26*k*(i?1:-1)-b.slam*.63
+  arm.rotation.x=warn?-Math.min(2.59,u*6,(1.64-u)*6):.26*k*(i?1:-1)-b.slam*.92
   boss.legs[i].rotation.x=k*(i?1:-1)*.48
  })
- boss.material.emissive.setRGB(b.flash*(1.1+Math.sin(time*36))+(b.rage?.23:0),b.flash*.5,b.flash*.38)
+ boss.material.emissive.setRGB(b.flash*(.85+Math.sin(time*36)*.75)+(b.rage?.23:0),b.flash*.5,b.flash*.38)
  if(game.result==='win'){boss.root.rotation.x=-Math.min(1.56,(time-endAt)*2);boss.root.position.y-=(time-endAt)*2.41}
  shade.position.set(b.x,.039,-b.s);shade.material.opacity=.89-b.jump*.16
  world.sea.offset.y=time*.018
  world.cracks.visible=game.cfg.bone||b.slam>0||b.rage
- world.cracks.position.z=-b.s+4;world.cracks.material.opacity=Math.min(.99,.51+b.slam)
+ world.cracks.position.z=-b.s+4;world.cracks.material.opacity=Math.min(1,.8+b.slam+Math.sin(time*4)*.12)
  barrel.visible=game.barrel>0&&b.s>7.95
  portals.forEach(({root,glow,film},i)=>{
   const g=game.gates[i]
@@ -201,6 +233,7 @@ function render(){
  drawHUD()
 }
 function menu(){
+ held=0
  const done=game.result,won=done==='win'
  paused=true;pointer=null
  $('h1').textContent=done?(won?'突破成功':'防线失守'):'已暂停'
@@ -214,7 +247,7 @@ function target(e){
  game.aim=clamp(((e.clientX-rect.left)/rect.width-.5)*11.5,-4.38,4.38)
 }
 hud.onpointerdown=e=>{
- if(paused||game.result||pointer!==null)return
+ if(paused||game.result||pointer!==null||!e.isPrimary)return
  pointer=e.pointerId;hud.setPointerCapture(pointer);start();target(e)
 }
 hud.onpointermove=e=>{if(e.pointerId===pointer)target(e)}
@@ -235,7 +268,18 @@ document.onkeydown=e=>{
 }
 document.onkeyup=()=>held=0
 function frame(now){
- const elapsed=Math.min(.1,(now-last)*.001)
+ const elapsed=clamp((now-last)*.001,0,.15)
+ if(!paused&&game.live){
+  elapsedWindow+=elapsed
+  if(++frames===45){
+   const fps=frames/elapsedWindow
+   let next=quality
+   if(fps<42)next=Math.max(.8,Math.min(quality,devicePixelRatio)-.25)
+   else if(fps>58)next=Math.min(1.85,devicePixelRatio,quality+.12)
+   if(next!==quality){quality=next;resize()}
+   frames=elapsedWindow=0
+  }
+ }
  last=now
  if(!paused){
   time+=elapsed;acc+=elapsed
@@ -248,6 +292,6 @@ function frame(now){
  }
  requestAnimationFrame(frame)
 }
-reset();resize();soundIcon();window.onresize=resize
+reset();resize();soundIcon();window.onresize=()=>{resize();if(paused)render()}
 $('#load').textContent=''
 requestAnimationFrame(frame)

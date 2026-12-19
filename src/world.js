@@ -1,10 +1,10 @@
 import * as T from 'three'
 import {box,group,fuse,drum,oval,tire,soldier} from './models.js'
 export function lights(p){
- p.add(new T.HemisphereLight(0xfffaff,0xa3acd7,1.77))
- const sun=new T.DirectionalLight(0xfff2d9,2.35)
+ p.add(new T.HemisphereLight(0xfffaff,0x8187c1,1.43))
+ const sun=new T.DirectionalLight(0xfff2d9,2.48)
  sun.position.set(-6,10,4);p.add(sun)
- const rim=new T.DirectionalLight(0xfff4db,1.67)
+ const rim=new T.DirectionalLight(0xfff4db,1.16)
  rim.position.set(2,3,-6);p.add(rim)
 }
 export function texture(w,h,draw){
@@ -45,11 +45,19 @@ function road(bone,night){
 export function arena(scene,{bone,move}){
  const p=group(scene)
  scene.background=new T.Color(bone?0xffd086:move?0x6941b3:0x74e4ef)
- scene.fog=new T.FogExp2(bone?0xffba72:move?0x7238b2:0xffa899,.012)
+ scene.fog=new T.FogExp2(bone?0xffbd69:move?0x7238b2:0xffa899,bone?.016:.009)
  const deck=road(bone,move);deck.wrapT=T.RepeatWrapping;deck.repeat.y=2
  const ground=sheet(scene,deck,11,22,0,0,-3,true)
  ground.material.transparent=false;ground.material.depthWrite=true
- box(p,bone?0xc88958:move?0x555c8d:0x96acc0,0,-.45,-37,60,.9,46)
+ if(bone){
+  box(p,0xdf9254,0,-.64,-37,60,1.18,46)
+  for(let j=0;j<46;j++){
+   const x=(Math.random()-.5)*41,z=-23-Math.random()*19,r=1+Math.random()*4
+   drum(p,0xbd5129,x,0,z,r*.18,r*3,r*1.5,7)
+   drum(p,0xfba747,x,r*1.31,z,r*.16,r*.48,r*.39,7)
+   drum(p,0xe97b38,x,r*.64,z,r*.52,r*.24,r*.63,7)
+  }
+ }else box(p,move?0x555c8d:0x96acc0,0,-.45,-37,60,.9,46)
  box(p,0x293155,0,-1.2,-3,11.5,2.35,22)
  const sea=texture(512,512,(c,w,h)=>{
   c.fillStyle=bone?'#e79b56':move?'#342579':'#04a6c7';c.fillRect(0,0,w,h)
@@ -87,10 +95,11 @@ export function arena(scene,{bone,move}){
  for(let i=-7;i<=7;i++)box(p,0xffce31,i*.72,.029,1.14,.49,.027,.22).rotation.y=-.29
  fuse(p)
  const cracks=sheet(scene,texture(1024,1024,c=>{
-  for(let i=0;i<10;i++){
+  c.shadowBlur=18;c.shadowColor='#ff4800'
+  for(let i=0;i<11;i++){
    c.beginPath();let x=Math.random()*1024,y=i*100;c.moveTo(x,y)
    for(let j=0;j<13;j++){x+=(Math.random()-.5)*290;y+=22+Math.random()*51;c.lineTo(x,y)}
-   for(const [w,s] of [[27,'#79211259'],[14,'#481527'],[7,'#ff3600'],[2,'#fff465']]){c.lineWidth=w;c.strokeStyle=s;c.stroke()}
+   for(const [w,s] of [[27,'#79211259'],[21,'#3d0e29'],[13,'#ff3600'],[6,'#ffb525'],[2,'#fffd89']]){c.lineWidth=w;c.strokeStyle=s;c.stroke()}
   }
  }),11,12,0,.038,-10,true)
  return {sea,cracks}
@@ -106,6 +115,7 @@ export function portal(scene,g){
   box(root,0xfff6cb,k*w/2,h+.069,0,.173,.105,.22,.038)
  }
  box(root,colors[1],0,.066,0,w,.129,.21)
+ box(root,colors[0],0,h,-.27,w,.058,.068)
  fuse(root)
  const t=texture(512,160,(c,W,H)=>{
   const grd=c.createLinearGradient(0,0,0,H)
@@ -117,6 +127,7 @@ export function portal(scene,g){
  })
  const film=sheet(root,t,w,h,0,h*.5,0,false,.8)
  film.rotation.x=-.39
+ sheet(root,radial('#19204c'),w*1.58,1.07,.34,.047,.36,true,.53)
  const glow=sheet(root,radial(colors[1]),w*1.5,2.2,0,.06,.02,true,.64)
  return {root,film,glow,h}
 }
@@ -129,13 +140,14 @@ export function keg(scene){
  }
  tire(p,0xffc51e,0,.69,.76,.489,.083).rotation.x=-.8
  oval(p,0x381835,0,.68,.7,.535,.525,.525)
- fuse(p);return p
+ fuse(p);sheet(p,radial('#140a32'),4.4,3.6,.36,-.95,.45,true,.66);return p
 }
 // Bake the articulated runners at eight phases, then instance the atlas in world space.
 export function army(renderer,scene){
  const atlas=new T.WebGLRenderTarget(8*96,2*96,{samples:4})
  const cam=new T.OrthographicCamera(-.53,.53,.53,-.53,.01,50)
  cam.position.set(0,6.3,8);cam.lookAt(0,.43,0)
+ atlas.texture.generateMipmaps=true;atlas.texture.minFilter=T.LinearMipmapLinearFilter
  const s=new T.Scene();lights(s);renderer.setRenderTarget(atlas)
  renderer.setClearColor(0,0);renderer.clear();renderer.autoClear=false
  for(let k=0;k<2;k++){
@@ -152,38 +164,50 @@ export function army(renderer,scene){
  const pos=new T.InstancedBufferAttribute(new Float32Array(10000*4),4).setUsage(T.DynamicDrawUsage)
  const geomI=new T.InstancedBufferGeometry();geomI.index=geom.index;geomI.attributes={...geom.attributes};geomI.setAttribute('unit',pos)
  const mesh=new T.Mesh(geomI,new T.ShaderMaterial({
-  uniforms:{tex:{value:atlas.texture}},vertexShader:`
-  attribute vec4 unit;
-  varying vec2 tc;
+  uniforms:{tex:{value:atlas.texture},boss:{value:new T.Vector2()}},vertexShader:`
+  attribute vec4 unit;uniform vec2 boss;
+  varying float occ;varying vec2 tc;varying float dist;
   void main(){
     vec4 v=modelViewMatrix*vec4(unit.x,.398*unit.w,-unit.y,1.);
     v.xy+=position.xy*unit.w;
     gl_Position=projectionMatrix*v;
-    tc=(vec2(mod(unit.z,8.),floor(unit.z/8.))+uv)/vec2(8.,2.);
+    occ=smoothstep(1.,4.2,distance(boss,unit.xy));dist=unit.y;tc=(vec2(mod(unit.z,8.),floor(unit.z/8.))+uv)/vec2(8.,2.);
   }`,fragmentShader:`
-  uniform sampler2D tex;
-  varying vec2 tc;
+  uniform sampler2D tex;varying float occ;
+  varying vec2 tc;varying float dist;
   void main(){
     vec4 c=texture2D(tex,tc);
-    if(c.a<.43)discard;
-    gl_FragColor=vec4(c.rgb,1.);
+    if(c.a<.37)discard;
+    float foe=step(.5,tc.y);
+    vec3 hue=mix(vec3(.005,.38,1.),vec3(.68,.005,.026),foe);
+    float depth=smoothstep(8.,38.,dist);
+    vec3 rgb=mix(c.rgb,hue,.08+depth*.55);
+    rgb*=(1.-depth*.54)*(.42+.58*occ);
+    gl_FragColor=vec4(rgb,1.);
     #include <colorspace_fragment>
   }`
  }))
  mesh.frustumCulled=false;scene.add(mesh)
  const shadows=new T.Mesh(geomI,new T.ShaderMaterial({
   transparent:true,depthWrite:false,
-  vertexShader:`attribute vec4 unit;varying vec2 tc;
-  void main(){tc=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(unit.x+.11+position.x*.61,.052,-unit.y+.09+position.y*.51,1.);}`,
+  vertexShader:`attribute vec4 unit;varying vec2 tc;varying float dist;
+  void main(){tc=uv;if(unit.y>15.){gl_Position=vec4(3.,3.,3.,1.);return;}gl_Position=projectionMatrix*modelViewMatrix*vec4(unit.x+.11+position.x*.61,.052,-unit.y+.09+position.y*.51,1.);}`,
   fragmentShader:`varying vec2 tc;void main(){gl_FragColor=vec4(.064,.048,.17,.55*(1.-smoothstep(.18,.5,length(tc-.5))));}`
  }))
  shadows.frustumCulled=false;scene.add(shadows)
  return (battle,t)=>{
+  mesh.material.uniforms.boss.value.set(battle.boss.x+.56,battle.boss.s-.6)
   let i=0
-  const add=(a,side,size)=>pos.setXYZW(i++,a.x,a.s,side+((t*14+a.p*1.27)&7),size)
-  for(const a of battle.reserve)add(a,8,.82)
-  for(const a of battle.red)add(a,8,.87)
-  for(const a of battle.blue)add(a,0,.91+Math.max(0,.43-a.age*2))
+  const add=(a,side,size,reserve=0)=>{
+   let z=a.s-reserve
+   // The uncommitted ranks make way for the actual line of contact.
+   if(reserve>0)z+=battle.front*Math.max(0,1-a.x*a.x*.023)
+   if(Math.abs(a.x)>6.6+.245*z)return
+   pos.setXYZW(i++,a.x,z,side+((t*14+a.p*1.27)&7),size)
+  }
+  for(const a of battle.reserve)add(a,8,1.03,battle.advance)
+  for(const a of battle.red)add(a,8,1.01)
+  for(const a of battle.blue)add(a,0,1.02+Math.max(0,.43-a.age*2))
   geomI.instanceCount=i;pos.needsUpdate=true
  }
 }

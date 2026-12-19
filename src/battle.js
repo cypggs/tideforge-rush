@@ -1,8 +1,8 @@
 export const clamp=(n,a,b)=>Math.min(b,Math.max(a,n))
 export const levels=[
- {name:'珊瑚港',title:'CORAL PORT',hp:3950,pace:.525,feed:19},
- {name:'烬骨峡谷',title:'CINDER PASS',hp:3580,pace:.44,feed:11,bone:true},
- {name:'雷暴船坞',title:'STORM DOCK',hp:4480,pace:.54,feed:26,move:true}
+ {name:'珊瑚港',title:'CORAL PORT',hp:7450,pace:.57,feed:19},
+ {name:'烬骨峡谷',title:'CINDER PASS',hp:5900,pace:.44,feed:11,bone:true},
+ {name:'雷暴船坞',title:'STORM DOCK',hp:6970,pace:.575,feed:26,move:true}
 ]
 export const dt=1/60
 export class Battle {
@@ -13,7 +13,7 @@ export class Battle {
   this.time=this.x=this.aim=this.charge=this.boost=this.shake=this.recoil=this.inv=this.burn=0
   this.live=false; this.result=''; this.hearts=3
   this.nextShot=this.nextRed=0
-  this.peak=this.kills=this.spawned=this.wave=this.shots=this.dodges=0
+  this.front=0;this.advance=0;this.peak=this.kills=this.spawned=this.wave=this.shots=this.dodges=0
   this.blue=[]; this.red=[]; this.reserve=[]; this.seed=83+stage
   this.grid=new Int32Array(80*120)
   this.barrel=999
@@ -27,10 +27,10 @@ export class Battle {
   gate(3.65,10.4,3.1,99,false,true)
   gate(0,13.5,10.9,bone?99:100,!bone)
   if(!bone)for(let j=0;j<75;j++)for(let k=-38;k<=38;k++){
-   const x=(k+this.rand()*.45)*.46,s=14.4+j*.42+this.rand()*.2
+   const x=(k+this.rand()*.78)*.46,s=14.4+j*.42+this.rand()*.33
    this.reserve.push({x,s,p:this.rand()*6})
   }
-  for(let j=0;j<(bone?5:19);j++)for(let i=-3;i<=3;i++)this.enemy(i*.445+this.rand()*.1,6.3+j*.39)
+  for(let j=0;j<(bone?5:19);j++)for(let i=-3;i<=3;i++)this.enemy(i*.445+this.rand()*.19,6.3+j*.39+this.rand()*.15)
  }
  rand(){this.seed=(1664525*this.seed+1013904223)>>>0;return this.seed/4294967296}
  enemy(x,s){this.red.push({x,s,p:this.rand()*6,v:.83+this.rand()*.49,h:1})}
@@ -49,8 +49,8 @@ export class Battle {
   this.emit('quake',b.target,b.s)
   for(const a of this.blue)if(Math.abs(a.x-b.target)<2.15&&a.s<b.s+1.3)a.h=0
   if(Math.abs(this.x-b.target)<2.04)this.hit()
-  else {this.dodges++;this.charge+=.28;this.emit('dodge',this.x,1)}
-  b.next=this.time+(b.rage?2.75:5.4)
+  else {this.dodges++;this.charge+=.39;this.emit('dodge',this.x,1)}
+  b.next=this.time+(b.rage?3.1:5.4)
  }
  advanceBoss(){
   const b=this.boss,t=this.time
@@ -119,7 +119,7 @@ export class Battle {
   // Release rows of the distant formation as the blue wave crosses the last gate.
   if(A.some(a=>a.s>12.8)&&this.reserve.length&&b.s>14){
    for(let i=0;i<10&&this.reserve.length&&R.length<1150;i++){
-    const r=this.reserve.shift();this.enemy(r.x,r.s)
+    const r=this.reserve.shift();this.advance=Math.max(0,r.s-14.6);this.enemy(r.x,14.48+this.rand()*.39)
    }
   }
   G.fill(-1)
@@ -127,9 +127,9 @@ export class Battle {
   for(let i=0;i<R.length;i++){
    const r=R[i]
    if(r.s>14){
-    r.s-=dt*r.v*1.95
-    r.x-=clamp(r.x*.46,-4,4)*dt
-    r.s=Math.max(14.1,r.s)
+    r.s-=dt*r.v*2.25
+    r.x-=clamp(r.x*.19,-1.85,1.85)*dt
+    r.s=Math.max(14.1+Math.abs(r.x)*.032,r.s)
    }else {
     r.x+=dt*(Math.sin(t*3+r.p)*.34-r.x*.22)
     r.s-=dt*r.v*.85
@@ -153,7 +153,7 @@ export class Battle {
    if(a.s>Math.min(b.s-4,11))a.x+=clamp(b.x-a.x,-3,3)*dt*1.55
    if(this.barrel&&b.s>7.95&&a.s>7&&prev<=7&&a.x>2){
     this.barrel=Math.max(0,this.barrel-a.h*16)
-    if(!this.barrel){this.burn=10;this.charge=1;this.shake=.38;this.emit('boom',3.65,7)}
+    if(!this.barrel){this.burn=15;this.charge=1;this.shake=.38;this.emit('boom',3.65,7)}
     else this.emit('hit',a.x,7)
     continue
    }
@@ -175,7 +175,7 @@ export class Battle {
    }
    if(!a.h)continue
    if(a.s>b.s-1.05&&b.jump<.8&&Math.abs(a.x-b.x)<(this.cfg.bone?4.55:3.25)){
-    b.hp-=a.damage;b.flash=.085
+    b.hp-=a.damage*(b.s<10?2.25:1);b.flash=.085
     this.emit('hit',a.x,a.s);continue
    }
    if(a.s>b.s+2.2)continue
@@ -184,6 +184,7 @@ export class Battle {
   A.length=n
   count=0;for(const r of R)if(r.h)R[count++]=r
   R.length=count
+  this.front+=(Math.min(1,n/420)*Math.max(0,b.s-13)-this.front)*.037
   this.peak=Math.max(this.peak,A.length)
   if(b.hp<=0||b.s<=1.55||this.hearts<=0){
    this.result=b.hp<=0?'win':'lose';b.hp=Math.max(0,b.hp)
