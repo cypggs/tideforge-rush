@@ -1,4 +1,4 @@
-import { ContactSmoke, explosion } from './impact.js'
+import { ContactSmoke, explosion, rout } from './impact.js'
 import * as T from 'three'
 import { Battle, clamp, dt } from './battle.js'
 import { group, turret, colossus } from './models.js'
@@ -20,6 +20,7 @@ const drawArmy = army(renderer, scene)
 const measure = new URLSearchParams(location.search).get('fps') === '1'
 const intervals = []
 let fpsText = ''
+const clearSky = new T.Color(0x81d5ff)
 const shadow = radial('#11142f')
 const smoke = new ContactSmoke()
 let blast = -10
@@ -208,10 +209,10 @@ function resize() {
     h = hud.clientHeight
   H = (W * h) / w
   navY = Math.max(12, ($('nav').offsetTop * W) / w)
-  const rd = clamp(devicePixelRatio, 1, 2)
-  hud.width = W * rd
-  hud.height = Math.round(H * rd)
-  ctx.setTransform(rd, 0, 0, rd, 0, 0)
+  // Match CSS composition to the device pixel grid without resampling the whole HUD.
+  hud.width = Math.min(W * 2, Math.round(w * devicePixelRatio))
+  hud.height = Math.round((hud.width * h) / w)
+  ctx.setTransform(hud.width / W, 0, 0, hud.height / H, 0, 0)
   cam.aspect = w / h
   cam.fov = (2 * Math.atan(Math.max(0.59, 0.308 / cam.aspect)) * 180) / Math.PI
   cam.updateProjectionMatrix()
@@ -306,7 +307,12 @@ function effects() {
 function drawHUD() {
   const { boss: b, gates, barrel: hp, hearts, charge, boost, cfg } = game
   ctx.clearRect(0, 0, W, H)
-  if (b.mode === 'warn' && !game.result) {
+  if (game.result) {
+    effects()
+    if (game.result === 'win') rout(ctx, project, b, time - endAt)
+    return
+  }
+  if (b.mode === 'warn') {
     const p = b.target
     ctx.beginPath()
     for (const [x, s] of [
@@ -317,13 +323,20 @@ function drawHUD() {
     ])
       ctx.lineTo(...project(x, 0.125, s))
     ctx.closePath()
-    ctx.fillStyle = 'rgba(255,35,10,' + (0.26 + 0.08 * Math.sin(time * 19)) + ')'
+    ctx.fillStyle = 'rgba(246,0,97,' + (0.26 + 0.08 * Math.sin(time * 19)) + ')'
     ctx.fill()
-    ctx.strokeStyle = '#ff6733'
-    ctx.lineWidth = 2
+    ctx.strokeStyle = '#fa105e'
+    ctx.lineWidth = 5
     ctx.stroke()
-    const [x, y] = project(p, 0.44, 2)
-    circle(x, y, 19, '#e32826')
+    ctx.save()
+    ctx.lineWidth = 2.5
+    ctx.strokeStyle = '#fff'
+    ctx.setLineDash([13, 9])
+    ctx.lineDashOffset = -(time * 65) % 22
+    ctx.stroke()
+    ctx.restore()
+    const [x, y] = project(p, 0.44, 0.52)
+    circle(x, y, 19, '#ed1258')
     label('!', x, y, 26)
     label('横移躲避', W / 2, H * 0.716, 21, '#ffed85', 5)
   }
@@ -400,7 +413,7 @@ function drawHUD() {
     ctx.stroke()
     ctx.globalAlpha = 1
   }
-  const [bx, by] = project(b.x, (cfg.bone ? 10.08 : 7.46) + b.jump, b.s)
+  const [bx, by] = project(b.x, (cfg.bone ? 10.82 : 8.89) + b.jump, b.s)
   const top = navY
   const high = by < top + 111
   const bw = high ? 128 : clamp(294 - b.s * 6, 137, 243),
@@ -461,7 +474,7 @@ function render() {
     warn = b.mode === 'warn',
     u = warn ? b.land - game.time : 0
   boss.root.position.set(b.x, b.jump, -b.s)
-  boss.root.scale.setScalar(game.cfg.bone ? 1.32 : 1.27)
+  boss.root.scale.setScalar(game.cfg.bone ? 1.43 : 1.56)
   boss.root.scale.z /= DEPTH
   boss.body.position.y = 2.79 + Math.abs(k) * 0.13 - b.slam * 0.91
   boss.body.rotation.set(
@@ -481,25 +494,41 @@ function render() {
     b.flash * 0.5,
     b.flash * 0.38,
   )
-  if (game.result === 'win') {
-    boss.root.rotation.x = -Math.min(1.56, (time - endAt) * 2)
-    boss.root.position.y -= (time - endAt) * 2.41
+  const retreat = game.result === 'win' ? time - endAt : 0
+  const fall = clamp((retreat - 0.23) / 0.69, 0, 1)
+  if (retreat > 0) {
+    // Recoil, fall on the back, then settle after a short bounce.
+    const crash = fall * fall
+    boss.root.rotation.x = -0.24 * Math.sin(fall * Math.PI) - 1.49 * crash
+    boss.root.rotation.z = 0.16 * Math.sin(fall * Math.PI * 2)
+    boss.root.position.y =
+      (game.cfg.bone ? 2.69 : 1.97) * crash +
+      0.54 * Math.sin(fall * Math.PI) +
+      0.39 * Math.max(0, Math.sin(clamp((retreat - 0.92) * 11, 0, Math.PI)))
+    boss.head.rotation.x += fall * 0.57
+    boss.arms.forEach((arm, i) => {
+      arm.rotation.z = (i ? 1 : -1) * (0.55 + fall * 0.93)
+      arm.rotation.x = -fall * 0.46
+    })
+    boss.material.emissive.setScalar(Math.max(0, 1 - retreat * 3) * 0.76)
+    if (!game.cfg.bone) scene.background.set(0x891630).lerp(clearSky, fall)
   }
-  shade.position.set(b.x, 0.039, -b.s)
+  shade.position.set(b.x, 0.039, -b.s - fall * 2)
   shade.material.opacity = 0.89 - b.jump * 0.16
+  world.pier.visible = retreat > 0
   world.sea.offset.y = game.time * 0.018
-  world.cracks.visible = game.cfg.bone || b.slam > 0 || b.rage
+  world.cracks.visible = !game.result && (game.cfg.bone || b.slam > 0 || b.rage)
   world.cracks.position.z = -b.s + 4
-  world.cracks.material.opacity = Math.min(1, 0.8 + b.slam + Math.sin(time * 4) * 0.12)
-  barrel.visible = game.barrel > 0 && b.s > 7.95
+  world.cracks.material.opacity = warn ? 0.12 : Math.min(1, 0.8 + b.slam + Math.sin(time * 4) * 0.12)
+  barrel.visible = !game.result && game.barrel > 0 && b.s > 7.95
   portals.forEach(({ root, glow, film }, i) => {
     const g = game.gates[i]
-    root.visible = !g.off && !(g.lock && game.barrel)
+    root.visible = !game.result && !g.off && !(g.lock && (game.barrel || time - blast < 0.92))
     root.position.x = g.x
     glow.material.opacity = 0.3 + g.glow * 0.43
     film.material.opacity = 0.69 + g.glow * 0.23
   })
-  drawArmy(game, game.time)
+  drawArmy(game, game.time, retreat)
   renderer.render(scene, cam)
   drawHUD()
 }
@@ -585,7 +614,7 @@ $('#sound').onclick = () => {
   } catch {}
 }
 document.onvisibilitychange = () => {
-  if (document.hidden && game.live) menu()
+  if (document.hidden && game.live && !game.result) menu()
 }
 document.onkeydown = (e) => {
   if (e.key === 'Escape' && !game.result) {
@@ -602,7 +631,7 @@ document.onkeyup = () => (held = 0)
 function frame(now) {
   const elapsed = clamp((now - last) * 0.001, 0, 0.15)
   if (!paused && game.live) {
-    if (measure && now > last) {
+    if (measure && !game.result && now > last) {
       intervals.push(now - last)
       if (intervals.length % 15 === 0) {
         const samples = intervals.slice(-30)
@@ -637,7 +666,7 @@ function frame(now) {
       acc -= dt
     }
     render()
-    if (game.result && time - endAt > 1.1) menu()
+    if (game.result && time - endAt > (game.result === 'win' ? 2.48 : 0.72)) menu()
   }
   requestAnimationFrame(frame)
 }

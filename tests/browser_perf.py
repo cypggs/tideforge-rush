@@ -15,11 +15,12 @@ SAMPLE = """async () => {
     intervals.push(n-t)
     t = n
   }
+  const samples = intervals.slice()
   intervals.sort((a,b) => a-b)
   const frames = intervals.length
   return {
     frames, ms:t-start, fps:frames*1000/(t-start),
-    p50:intervals[frames >> 1], p95:intervals[Math.floor(frames*.95)]
+    p50:intervals[frames >> 1], p95:intervals[Math.floor(frames*.95)], intervals:samples
   }
 }"""
 
@@ -35,10 +36,15 @@ def measure(browser, src):
     page.wait_for_timeout(950)
     page.touchscreen.tap(195, 655)
     result = page.evaluate(SAMPLE)
-    page.close()
     if errors:
         raise RuntimeError(errors)
-    print(src, result, flush=True)
+    result["renderer"] = page.evaluate("""() => {
+      const gl = document.querySelector('#game').getContext('webgl2')
+      const ext = gl.getExtension('WEBGL_debug_renderer_info')
+      return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+    }""")
+    page.close()
+    print(src, {k:v for k,v in result.items() if k != "intervals"}, flush=True)
     return dict(source=src, **result)
 
 

@@ -19,7 +19,7 @@ const paint = new T.ShaderMaterial({
    vec3 diffuse=ambient+vec3(.84,.76,.59)*max(0.,dot(n,key))+vec3(.4,.37,.32)*max(0.,dot(n,rim));
    vec4 v=modelViewMatrix*vec4(position,1.);
    float spec=max(0.,dot(n,normalize(key-normalize(v.xyz))));
-   float gloss=pow(spec,24.)*.12;
+   float s2=spec*spec;float s6=s2*s2*s2;float gloss=s6*s6*s6*s6*.12;
    rgb=color*diffuse+vec3(gloss)+flash;
    gl_Position=projectionMatrix*v;
  }`,
@@ -52,21 +52,21 @@ function put(p, g, c, x, y, z) {
 export function box(p, c, x, y, z, w, h, d, r = 0) {
   return put(p, r ? new RoundedBoxGeometry(w, h, d, 1, r) : new T.BoxGeometry(w, h, d), c, x, y, z)
 }
-export function oval(p, c, x, y, z, w, h, d, n = 16) {
-  const m = put(p, new T.SphereGeometry(1, n, Math.max(5, (n * 0.625) | 0)), c, x, y, z)
+export function oval(p, c, x, y, z, w, h, d, n = 12) {
+  const m = put(p, new T.SphereGeometry(1, n, Math.max(3, (n * 0.625) | 0)), c, x, y, z)
   m.scale.set(w, h, d)
   return m
 }
-export function drum(p, c, x, y, z, r, h, r2 = r, n = 16) {
+export function drum(p, c, x, y, z, r, h, r2 = r, n = 12) {
   return put(p, new T.CylinderGeometry(r, r2, h, n), c, x, y, z)
 }
 export function tire(p, c, x, y, z, r, t) {
-  return put(p, new T.TorusGeometry(r, t, 7, 28), c, x, y, z)
+  return put(p, new T.TorusGeometry(r, t, 6, 20), c, x, y, z)
 }
 // Tapered sweeps for horns, claws and curved ribs.
 function sweep(p, c, points) {
   const curve = new T.CatmullRomCurve3(points.map(([x, y, z]) => new T.Vector3(x, y, z)))
-  const n = points.length * 4,
+  const n = points.length * 3,
     frames = curve.computeFrenetFrames(n, false),
     v = [],
     ix = []
@@ -75,17 +75,17 @@ function sweep(p, c, points) {
       j = Math.min(points.length - 2, Math.floor(u))
     const r = T.MathUtils.lerp(points[j][3], points[j + 1][3], u - j)
     const pos = curve.getPoint(i / n)
-    for (let k = 0; k < 10; k++) {
-      const a = (k * Math.PI) / 5
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4
       const b = pos
         .clone()
         .addScaledVector(frames.normals[i], Math.cos(a) * r)
         .addScaledVector(frames.binormals[i], Math.sin(a) * r)
       v.push(...b.toArray())
       if (i) {
-        const h = i * 10 + k,
-          l = i * 10 + ((k + 1) % 10)
-        ix.push(h - 10, l - 10, h, h, l - 10, l)
+        const h = i * 8 + k,
+          l = i * 8 + ((k + 1) % 8)
+        ix.push(h - 8, l - 8, h, h, l - 8, l)
       }
     }
   }
@@ -116,48 +116,62 @@ export function fuse(p) {
   return m
 }
 export function soldier(p, foe) {
-  const base = foe ? 0xe91738 : 0x0089ff,
-    brim = foe ? 0xff482c : 0x16d8ff,
-    dark = foe ? 0x750930 : 0x1036ad
+  const base = foe ? 0xfd1630 : 0x047fff,
+    brim = foe ? 0xff5a24 : 0x12dfff,
+    dark = foe ? 0x810624 : 0x082688
   const root = group(p),
-    body = group(root, 0, 0.32)
-  oval(body, base, 0, 0.03, 0, 0.173, 0.19, 0.13, 10)
-  oval(body, base, 0, 0.257, 0, 0.231, 0.214, 0.203, 12)
-  box(body, ink, 0, 0.246, 0.144, 0.39, 0.19, 0.16, 0.076)
-  box(body, brim, 0, 0.38, 0, 0.08, 0.175, 0.401, 0.035)
-  box(body, dark, 0, 0.022, -0.116, 0.21, 0.23, 0.11, 0.033)
-  box(body, brim, 0, 0.07, -0.172, 0.119, 0.061, 0.016)
-  const legs = [],
-    arms = []
+    body = group(root),
+    legs = [],
+    arms = [],
+    shins = []
+  // A broad helmet, a tucked waist and bright gauntlets give each pose a
+  // different silhouette, even in the smallest mip levels.
+  box(body, base, 0, 0.04, 0, 0.39, 0.34, 0.27, 0.105)
+  box(body, dark, 0, -0.081, 0, 0.33, 0.092, 0.268, 0.04)
+  box(body, base, 0, 0.329, 0, 0.466, 0.398, 0.417, 0.157)
+  box(body, dark, 0, 0.19, 0, 0.45, 0.094, 0.42, 0.046)
+  if (foe) {
+    box(body, 0x3f0422, 0, 0.265, 0.16, 0.425, 0.185, 0.144, 0.063)
+    box(body, brim, 0, 0.39, 0.151, 0.48, 0.092, 0.196, 0.041)
+  } else {
+    box(body, brim, 0, 0.427, 0, 0.093, 0.211, 0.438, 0.046)
+    box(body, dark, 0, 0.033, -0.15, 0.235, 0.247, 0.108, 0.047)
+    box(body, ice, 0, 0.058, -0.209, 0.152, 0.072, 0.03)
+  }
   for (const k of [-1, 1]) {
-    oval(body, foe ? lemon : ice, k * 0.078, 0.25, 0.222, 0.029, 0.058, 0.02, 8)
-    drum(body, dark, k * 0.214, 0.243, 0, 0.081, 0.052, 0.081, 8).rotation.z = 1.57
-    if (foe)
-      sweep(body, cream, [
-        [k * 0.15, 0.35, 0, 0.061],
-        [k * 0.21, 0.413, 0, 0.048],
-        [k * 0.212, 0.52, 0, 0.001],
-      ])
-    const leg = group(root, k * 0.088, 0.245, 0),
-      arm = group(body, k * 0.168, 0.119, 0)
-    oval(arm, base, 0, -0.089, 0, 0.064, 0.109, 0.067, 8)
-    oval(arm, dark, 0, -0.164, 0.016, 0.07, 0.075, 0.072, 8)
-    oval(leg, dark, 0, -0.079, 0, 0.069, 0.118, 0.072, 8)
-    oval(leg, base, 0, -0.169, 0.027, 0.08, 0.078, 0.106, 8)
+    if (foe) {
+      box(body, lemon, k * 0.105, 0.27, 0.233, 0.126, 0.068, 0.032, 0.013).rotation.z = k * 0.28
+      drum(body, 0xffbf59, k * 0.195, 0.467, 0, 0.008, 0.202, 0.073, 7).rotation.z = -k * 0.54
+    }
+    const leg = group(root, k * 0.11, 0.308),
+      shin = group(leg, 0, -0.14, 0)
+    const arm = group(body, k * 0.243, 0.126, 0)
+    box(leg, dark, 0, -0.083, 0, 0.158, 0.24, 0.165, 0.069)
+    box(shin, base, 0, -0.078, 0, 0.17, 0.192, 0.167, 0.063)
+    box(shin, dark, 0, -0.122, 0.038, 0.19, 0.117, 0.254, 0.053)
+    oval(arm, base, 0, -0.078, 0, 0.101, 0.175, 0.118, 9)
+    box(arm, dark, 0, -0.203, 0.04, 0.204, 0.113, 0.186, 0.047)
+    box(arm, brim, 0, -0.24, 0.148, 0.215, 0.214, 0.213, 0.078)
     legs.push(leg)
+    shins.push(shin)
     arms.push(arm)
     fuse(leg)
+    fuse(shin)
     fuse(arm)
   }
   fuse(body)
   return {
     root,
     pose(a) {
-      body.position.y = 0.32 + Math.abs(Math.sin(a)) * 0.045
-      body.rotation.x = 0.19
-      body.rotation.y = 0.18 * Math.sin(a)
-      legs[0].rotation.x = arms[1].rotation.x = Math.sin(a) * 0.9
-      legs[1].rotation.x = arms[0].rotation.x = -Math.sin(a) * 0.9
+      const stride = Math.sin(a)
+      body.position.y = 0.392 + 0.067 * stride * stride
+      body.rotation.set(0.15, 0.32 * stride, 0.097 * stride)
+      legs.forEach((leg, i) => {
+        const k = i ? 1 : -1
+        leg.rotation.x = k * stride * 0.99 - 0.43
+        shins[i].rotation.x = 0.61 + 0.48 * Math.cos(a) * k
+        arms[i].rotation.set(-k * stride * 1.21, 0, k * (0.39 + 0.17 * stride))
+      })
     },
   }
 }

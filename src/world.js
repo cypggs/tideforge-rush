@@ -17,6 +17,7 @@ export function texture(w, h, draw) {
   draw(c.getContext('2d'), w, h)
   const t = new T.CanvasTexture(c)
   t.colorSpace = T.NoColorSpace
+  t.minFilter = T.LinearMipmapNearestFilter
   t.anisotropy = 1
   return t
 }
@@ -219,26 +220,20 @@ export function arena(scene, { bone, move }) {
         drum(p, 0xa45135, x, -1.18, z, 0.085, 1.74, 0.15, 8).rotation.z = -k * 0.17
         for (let f = 0; f < 6; f++) {
           const a = f * 1.047
-          const leaf = oval(
-            p,
-            f % 2 ? 0x19ac62 : 0x8bdb4d,
-            x + 0.14 * k + Math.sin(a) * 0.45,
-            -0.34,
-            z + Math.cos(a) * 0.36,
-            0.24,
-            0.135,
-            0.87,
-            8,
-          )
+          const leaf = new T.Mesh(new T.OctahedronGeometry(1))
+          p.add(leaf)
+          leaf.userData.c = f % 2 ? 0x19ac62 : 0x8bdb4d
+          leaf.position.set(x + 0.14 * k + Math.sin(a) * 0.45, -0.34, z + Math.cos(a) * 0.36)
+          leaf.scale.set(0.29, 0.14, 0.89)
           leaf.rotation.order = 'YXZ'
           leaf.rotation.y = a
           leaf.rotation.x = 0.35
         }
       }
     }
-    for (let i = 0; i < 15; i++) {
-      const x = k * (10.5 + Math.random() * 7),
-        z = 8 - Math.random() * 29,
+    for (let i = 0; i < (bone ? 15 : 6); i++) {
+      const x = k * (10.5 + Math.random() * 4),
+        z = -6 - Math.random() * 15,
         r = 0.48 + Math.random() * 2
       drum(p, bone ? 0xb25332 : 0x38537e, x, -3, z, r * 0.64, r * (bone ? 3 : 1.34), r, 6)
       drum(
@@ -297,7 +292,26 @@ export function arena(scene, { bone, move }) {
     -10,
     true,
   )
-  return { sea, cracks }
+  // The far pier is uncovered when the red formation breaks.
+  const pier = group(scene)
+  if (!bone) {
+    const apron = sheet(pier, deck, 14, 46, 0, 0.008, -37, true)
+    apron.material.transparent = false
+    apron.material.depthWrite = true
+    for (const side of [-1, 1]) {
+      for (let row = 0; row < 7; row++) {
+        const z = -17 - row * 6
+        box(pier, 0xffbc24, side * 7, 0.05, z, 0.19, 0.08, 5.6)
+        const x = side * (10 + (row % 3) * 1.4)
+        const tint = [0x2783ae, 0xed6132, 0xe9ab21][row % 3]
+        box(pier, tint, x, 0.95, z, 2.45, 1.9, 4.5)
+        for (const k of [-1, 1]) box(pier, 0x344468, x + k * 1.03, 0.96, z, 0.18, 1.97, 4.58)
+      }
+    }
+    fuse(pier)
+  }
+  pier.visible = false
+  return { sea, cracks, pier }
 }
 export function portal(scene, g) {
   const root = group(scene, g.x, 0, -g.s)
@@ -385,11 +399,11 @@ export function keg(scene) {
 // Bake the articulated runners at eight phases, then instance the atlas in world space.
 export function army(renderer, scene) {
   const atlas = new T.WebGLRenderTarget(8 * 96, 2 * 96, { samples: 4 })
-  const cam = new T.OrthographicCamera(-0.53, 0.53, 0.53, -0.53, 0.01, 50)
-  cam.position.set(0, 6.3, 8)
-  cam.lookAt(0, 0.43, 0)
+  const cam = new T.OrthographicCamera(-0.596, 0.596, 0.596, -0.596, 0.01, 50)
+  cam.position.set(0, 2.86, 8)
+  cam.lookAt(0, 0.49, 0)
   atlas.texture.generateMipmaps = false
-  atlas.texture.minFilter = T.LinearMipmapLinearFilter
+  atlas.texture.minFilter = T.LinearMipmapNearestFilter
   const s = new T.Scene()
   lights(s)
   renderer.setRenderTarget(atlas)
@@ -398,7 +412,7 @@ export function army(renderer, scene) {
   renderer.autoClear = false
   for (let k = 0; k < 2; k++) {
     const m = soldier(s, k)
-    m.root.rotation.y = k ? 0 : Math.PI
+    m.root.rotation.y = k ? 0.19 : Math.PI - 0.32
     for (let j = 0; j < 8; j++) {
       m.pose((j * Math.PI) / 4)
       atlas.viewport.set(j * 96, k * 96, 96, 96)
@@ -425,25 +439,21 @@ export function army(renderer, scene) {
       uniforms: { tex: { value: atlas.texture }, boss: { value: new T.Vector2() } },
       vertexShader: `
   attribute vec4 unit;uniform vec2 boss;
-  varying float occ;varying vec2 tc;varying float dist;
+  varying vec2 tc; varying float shade;
   void main(){
     vec4 v=modelViewMatrix*vec4(unit.x,.398*unit.w,-unit.y*${DEPTH},1.);
-    v.xy+=position.xy*vec2(.78,1.)*unit.w;
+    v.xy+=position.xy*vec2(.94,1.)*unit.w;
     gl_Position=projectionMatrix*v;
-    occ=smoothstep(1.,4.2,distance(boss,unit.xy));dist=unit.y;tc=(vec2(mod(unit.z,8.),floor(unit.z/8.))+vec2(uv.x*.78+.11,uv.y))/vec2(8.,2.);
+    vec2 d=boss-unit.xy;
+    shade=(.65+.35*smoothstep(1.,20.,dot(d,d)))*(1.-.27*smoothstep(11.,36.,unit.y));
+    tc=(vec2(mod(unit.z,8.),floor(unit.z/8.))+vec2(uv.x*.94+.03,uv.y))/vec2(8.,2.);
   }`,
       fragmentShader: `
-  uniform sampler2D tex;varying float occ;
-  varying vec2 tc;varying float dist;
+  uniform sampler2D tex; varying float shade; varying vec2 tc;
   void main(){
     vec4 c=texture2D(tex,tc);
     if(c.a<.37)discard;
-    float foe=step(.5,tc.y);
-    vec3 hue=mix(vec3(.005,.38,1.),vec3(.68,.005,.026),foe);
-    float depth=smoothstep(8.,38.,dist);
-    vec3 rgb=mix(c.rgb*c.rgb,hue,.08+depth*.55);
-    rgb*=(1.-depth*.54)*(.42+.58*occ);
-    gl_FragColor=vec4(sqrt(rgb),1.);
+    gl_FragColor=vec4(c.rgb*shade,1.);
   }`,
     }),
   )
@@ -469,7 +479,7 @@ export function army(renderer, scene) {
   const far = new T.WebGLRenderTarget(256, 256, {
     wrapS: T.RepeatWrapping,
     wrapT: T.RepeatWrapping,
-    minFilter: T.LinearMipmapLinearFilter,
+    minFilter: T.LinearMipmapNearestFilter,
     generateMipmaps: true,
   })
   const tileScene = new T.Scene()
@@ -490,7 +500,7 @@ export function army(renderer, scene) {
         k * 0.5 + seed * 0.21,
         ((j * 8) / 12 + Math.cos(seed * 19) * 0.23) / DEPTH,
         8 + Math.floor(seed * 7.99),
-        1.28,
+        1.21 + seed * 0.55,
       )
     }
   geomI.instanceCount = cnt
@@ -499,60 +509,108 @@ export function army(renderer, scene) {
   renderer.render(tileScene, ortho)
   renderer.setRenderTarget(null)
   const ranks = new T.Mesh(
-    new T.PlaneGeometry(90, 80, 150, 10),
+    new T.PlaneGeometry(72, 68, 42, 30),
     new T.ShaderMaterial({
-      uniforms: { map: { value: far.texture }, front: { value: 0 }, scroll: { value: 0 } },
+      uniforms: {
+        map: { value: far.texture },
+        front: { value: 0 },
+        scroll: { value: 0 },
+        rout: { value: 0 },
+      },
       vertexShader: `
-    uniform float front;uniform float scroll;varying vec2 tc;varying float fade;
+    uniform float front;uniform float scroll;uniform float rout; varying vec2 tc;varying vec3 light;
     void main(){
-      float x=position.x,z=14.9+80.*uv.y+front*max(0.,1.-x*x*.023);
-      tc=vec2(x*.14,z*.098+scroll);
-      fade=smoothstep(18.,76.,z);
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(x,.22,-z*${DEPTH},1.);
+      float x=position.x, z=15.65+68.*uv.y+front*max(0.,1.-x*x*.023);
+      float d=z+scroll*10.;
+      float crest=sin(x*.97+d*.64)+.65*cos(d*1.78-x*.52);
+      float y=.59+crest*.24+.11*sin(d*2.8+x*1.68)-rout*(1.3+uv.y*2.9);
+      tc=vec2(x*.091+.014*crest,d*.066+.021*sin(x*1.41+d*.83));
+      light=vec3(1.02+.137*crest,smoothstep(20.,72.,z),smoothstep(0.,.44,rout)*smoothstep(35.,54.,z));
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(x,y,-z*${DEPTH},1.);
     }`,
       fragmentShader: `
-    uniform sampler2D map;varying vec2 tc;varying float fade;
+    uniform sampler2D map;varying vec2 tc;varying vec3 light;
     void main(){
-      vec3 c=texture2D(map,tc+vec2(.009*sin(tc.y*17.+tc.x*6.),.008*sin(tc.x*32.+tc.y*8.))).rgb;
-      gl_FragColor=vec4(mix(c*vec3(1.08,1.3,1.09),vec3(.52,.069,.15),.08+fade*.91),1.);
+      vec3 c=texture2D(map,tc).rgb;
+      vec3 color=mix(c*vec3(1.12,.94,.91)*light.x,vec3(.52,.069,.15),.07+light.y*.92);
+      gl_FragColor=vec4(mix(color,vec3(.22,.665,1.),light.z),1.);
     }`,
     }),
   )
   ranks.frustumCulled = false
   scene.add(ranks)
+  // Stagger individual silhouettes on the far crests. Their lateral and vertical
+  // offsets are independent of the repeating surface beneath them.
+  const crests = Array.from({ length: 420 }, (_, i) => {
+    const noise = Math.sin(693 * i + 4)
+    return {
+      x: ((i % 30) - 14.5) * 1.09 + noise * 0.39,
+      s: 19 + Math.floor(i / 30) * 1.13 + noise * 0.63,
+      p: 3 + Math.sin(i * 74) * 3,
+    }
+  })
   // Skip only sub-cell overlap in the draw list. Simulation still resolves every squad.
   const cells = new Uint8Array(144 * 240)
-  return (battle, t) => {
+  return (battle, t, retreat) => {
     mesh.material.uniforms.boss.value.set(battle.boss.x + 0.56, battle.boss.s - 0.6)
     cells.fill(0)
     let i = 0
-    const add = (a, side, size, reserve = 0) => {
-      let z = a.s - reserve
+    const add = (a, side, size, reserve = null) => {
+      let z = a.s - (reserve ?? 0),
+        x = a.x
       // The uncommitted ranks make way for the actual line of contact.
-      if (reserve > 0) {
+      if (reserve !== null) {
         z += battle.front * Math.max(0, 1 - a.x * a.x * 0.023)
         z += Math.max(0, z - 22) * battle.advance * 0.049
       }
-      if (Math.abs(a.x) > 6.9 + 0.31 * z) return
-      if (z > 3.1 && z < 35) {
-        const bin = z > 13 ? 2.7 : 4.2
-        const id = Math.floor(72 + a.x * bin) + 144 * Math.floor(z * bin) + (z > 13 ? 144 * 58 : 0)
+      if (retreat > 0) {
+        if (side) {
+          const run = Math.max(0, retreat - 0.045 * a.p)
+          z += run * run * (7 + a.p)
+          x += Math.sign(x) * run * (3 + a.p * 1.8)
+          size *= 1 - Math.min(1, run * 0.62)
+        } else {
+          z += retreat * (4 + a.p * 0.61)
+          x += Math.sin(a.p) * retreat * 1.32
+        }
+      }
+      if (Math.abs(x) > 6.1 + 0.28 * z || z > 42 || size < 0.2) return
+      if (
+        !retreat &&
+        !battle.cfg.bone &&
+        z > battle.boss.s + 0.45 &&
+        z < battle.boss.s + 6 &&
+        Math.abs(x - battle.boss.x) < 2.2
+      )
+        return
+      if (z > 2.6 && z < 35) {
+        const bin = z > 13 ? 1.35 : 2.1
+        const id = Math.floor(72 + x * bin) + 144 * Math.floor(z * bin) + (z > 13 ? 144 * 58 : 0)
         if (cells[id]) return
         cells[id] = 1
       }
-      pos.setXYZW(i++, a.x, z, side + ((t * 14 + a.p * 1.27) & 7), size)
+      const stride = (t + retreat) * (13.5 + a.p * 0.55) + a.p * 1.27
+      pos.setXYZW(i++, x, z, side + (stride & 7), size)
     }
-    for (const a of battle.red) add(a, 8, 1.01)
-    for (const a of battle.blue) add(a, 0, 1.02 + Math.max(0, 0.43 - a.age * 2))
+    for (const a of battle.blue) if (a.s < 12) add(a, 0, 1.28 + Math.max(0, 0.34 - a.age * 2))
+    for (const a of battle.red) if (a.s < 12) add(a, 8, 1.17 + a.p * 0.078)
     shadowGeo.instanceCount = i
+    for (const a of battle.blue) if (a.s >= 12) add(a, 0, 1.21 + a.p * 0.028)
+    for (const a of battle.red) if (a.s >= 12) add(a, 8, 1.17 + a.p * 0.099)
     const show = !battle.cfg.bone
-    ranks.visible = show
+    ranks.visible = show && retreat < 1.25
+    ranks.position.z = -retreat * retreat * 16
+    ranks.material.uniforms.rout.value = Math.max(0, retreat - 0.39)
     if (show) {
       ranks.material.uniforms.front.value = battle.front
       ranks.material.uniforms.scroll.value = battle.advance * 0.098 + t * 0.025
-      for (let k = 0; k < Math.min(1210, battle.reserve.length); k++) {
+      for (const a of crests) {
+        const wave = Math.sin(a.x * 0.83 + a.s * 1.58 + t * 3.7)
+        if (wave > -0.8) add(a, 8, 1.18 + 0.68 * wave + a.p * 0.13, 0)
+      }
+      for (let k = 0; k < Math.min(1470, battle.reserve.length); k++) {
         const a = battle.reserve[k]
-        if (k < 410 + a.p * 134) add(a, 8, 1.03, battle.advance)
+        if (k < 400 + a.p * 178) add(a, 8, 1.07 + a.p * 0.157, battle.advance)
       }
     }
     geomI.instanceCount = i

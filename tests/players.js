@@ -12,6 +12,8 @@ const patterns = {
 }
 const N = Number(process.argv[3] || 20)
 const base = Number(process.argv[4] || 8141)
+const stage = Number(process.argv[6] || 1)
+if (!Number.isInteger(stage) || stage < 1) throw Error('Expected a positive stage number')
 function play(pattern, id, attempt, slow) {
   let seed = (base + id * 1709) >>> 0
   const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
@@ -19,7 +21,7 @@ function play(pattern, id, attempt, slow) {
     skip = (slow ? 0.45 : 0.16) + 0.31 * rnd(),
     speed = 7 + rnd() * 12
   seed = (base + id * 1709 + attempt * 31337) >>> 0
-  const b = new Battle()
+  const b = new Battle(stage - 1)
   b.live = true
   let until = 0,
     target = 0,
@@ -80,7 +82,7 @@ for (const [name, p] of Object.entries(patterns)) {
   for (let i = 0; i < N; i++)
     for (let attempt = 1; attempt <= 3; attempt++) {
       const id = Object.keys(patterns).indexOf(name) * 1000 + i
-      rows.push({ id, name, attempt, ...play(p, id, attempt, name === 'hesitant') })
+      rows.push({ stage, id, name, attempt, ...play(p, id, attempt, name === 'hesitant') })
     }
   console.log(name)
   stats(rows.slice(start))

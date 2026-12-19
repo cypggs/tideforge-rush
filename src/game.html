@@ -14,6 +14,8 @@ nav{position:absolute;z-index:2;display:flex;top:max(env(safe-area-inset-top),12
 button:active{transform:translateY(2px)}
 #panel{position:absolute;z-index:3;inset:0;background:linear-gradient(#0d113b44,#080c24db);align-items:center;justify-content:center;flex-direction:column;text-align:center;display:none}
 #panel.show{display:flex}
+#panel article{display:flex;align-items:center;flex-direction:column;width:min(92%,370px);border:2px solid #779bea;background:linear-gradient(165deg,#273e79,#0d193c 72%);border-radius:28px;padding:26px 0;box-shadow:0 8px 0 #0a1032,0 19px 55px #050b30bb}
+@media(max-height:480px){#panel article{padding:6px 0;transform:scale(.8)}}
 #panel button{width:min(61%,265px);height:54px;border-radius:18px;background:linear-gradient(#ffea57,#ff9b12);color:#332043;font:900 20px Arial,sans-serif;box-shadow:0 5px #b85227;border:2px solid #fff29b;margin:11px}
 #panel button+button{background:#243467;color:white;border-color:#7293dc;box-shadow:0 5px #0d193c;font-size:16px}
 h1{font-size:44px;font-style:italic;letter-spacing:-1px;text-shadow:0 5px #202342;margin:8px}
@@ -23,7 +25,7 @@ small{color:#7beaff;letter-spacing:3px}p{font-size:16px;line-height:1.8;margin:8
 <main>
 <canvas id="game"></canvas><canvas id="hud"></canvas>
 <nav><button id="sound" aria-label="切换音效"><svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Z"/><path id="tone" fill="none" stroke="white" stroke-width="2.4" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg></button><button id="pause" aria-label="暂停"><svg viewBox="0 0 24 24"><path d="M5 4h5v16H5zm9 0h5v16h-5z"/></svg></button></nav>
-<div id="panel"><small>TIDEFORGE RUSH</small><h1></h1><p></p><button id="next"></button><button id="retry">重新挑战</button></div>
+<div id="panel"><article><small>TIDEFORGE RUSH</small><h1></h1><p></p><button id="next"></button><button id="retry">重新挑战</button></article></div>
 <div id="load">潮汐熔炉 · 正在装填…</div>
 </main>
 <script>window.onerror=()=>{document.querySelector('#load').innerText='启动失败，请开启 WebGL 2 并刷新页面'};/*GAME*/</script>
