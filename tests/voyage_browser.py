@@ -28,7 +28,7 @@ with sync_playwright() as p:
       let frame,now=0
       window.requestAnimationFrame=cb=>{frame=cb;return 1}
       window.step=(n,ms=100)=>{
-        if(!now)now=performance.now()
+        if(!now)now=100000
         for(let i=0;i<n;i++){now+=ms;frame(now)}
       }
     """)
@@ -90,7 +90,21 @@ with sync_playwright() as p:
             280: 72,
         }
         if stage == 1:
-            moves.update({52: 72, 70: 316, 123: 72, 142: 195, 191: 72, 212: 195})
+            # The bone boss warns first at 5 s, then again around 12 s.
+            # Leave center for the drum on the first warning. Reoccupy
+            # center before the second lock and dodge left after it.
+            moves = {
+                10: 72,
+                26: 195,
+                54: 315,
+                82: 195,
+                123: 72,
+                139: 195,
+                172: 315,
+                189: 195,
+                220: 72,
+                252: 195,
+            }
         captures = (1, 5, 22, 34, 53, 76, 92, 109, 140, 164) if not stage else (53, 109)
         previous = 0
         for tick in sorted(set(moves) | set(captures) | set(range(10, 361, 10))):
@@ -115,16 +129,31 @@ with sync_playwright() as p:
         assert status()["ports"][stage]["mask"] & 1
     tap("#shipyard")
     capture("all")
-    if status()["ports"][2]["mask"] == 7:
-        tap("#ports button:nth-child(3)")
+    gold = [i + 1 for i, port in enumerate(status()["ports"]) if port["mask"] == 7]
+    if gold:
+        tap(f"#ports button:nth-child({gold[0]})")
         assert "金翼" in page.locator("#sail").inner_text()
         tap("#sail")
         capture("gold")
+        touch(195, "touchStart")
+        page.evaluate("step(8)")
+        touch(None, "touchEnd")
+        capture("gold-run")
+        tap("#pause")
+        tap("#retry")
         tap("#dockBtn")
     tap("#ports button:nth-child(1)")
     tap("#sail")
     capture("return")
     assert page.evaluate("localStorage.tideforgeLevel") == "0"
+    page.set_viewport_size({"width": 320, "height": 568})
+    page.evaluate("step(3)")
+    tap("#dockBtn")
+    capture("narrow")
+    assert page.evaluate(
+        "document.querySelector('#dock article').scrollWidth<=document.querySelector('#dock article').clientWidth"
+    )
+    tap("#back")
     assert not errors, errors
     print(status())
     browser.close()
