@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-Hans">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#101938"><title>潮汐熔炉 · Tideforge Rush</title>
+<meta name="theme-color" content="#101938"><title>潮汐熔炉 · 六人舰队</title>
 <style>
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;-webkit-tap-highlight-color:transparent}
 body{margin:0;display:grid;place-items:center;height:100vh;height:100dvh;overflow:hidden;background:radial-gradient(ellipse,#264270,#0b102a 75%);font:900 18px Arial,sans-serif;color:white}
@@ -21,11 +21,71 @@ button:active{transform:translateY(2px)}
 h1{font-size:44px;font-style:italic;letter-spacing:-1px;text-shadow:0 5px #202342;margin:8px}
 small{color:#7beaff;letter-spacing:3px}p{font-size:16px;line-height:1.8;margin:8px 0 25px;text-shadow:0 2px 4px #121538}
 #load{position:absolute;inset:45% 8% auto;text-align:center;z-index:4}
+
+[hidden]{display:none!important}
+#dockBtn{position:absolute;z-index:2;bottom:max(12%,84px);left:3.2%;height:38px;width:auto;padding:0 14px;border-radius:15px;color:#fff4aa;font-weight:900;background:#11204ce8;border-color:#ffd85f}
+#panel article{padding:19px 0;max-height:98%;overflow:auto}
+#panel h1{font-size:38px;margin:6px}
+#panel p{margin:9px 0 8px;font-size:15px}
+#panel button{margin:7px;height:47px;width:76%;flex-shrink:0}
+#panel #shipyard{box-shadow:none;background:none;border:none;color:#ffe580;font-size:16px;margin-bottom:0;height:35px}
+#achievements{width:100%}
+.badges{display:flex;justify-content:space-evenly;font-size:13px;color:#a6b9dc}
+.badges div{width:29%}
+.badges b{font-size:34px;display:block;line-height:1.2;color:#50658d}
+.badges .lit,.badges .lit b{color:#ffde50;text-shadow:0 2px #904417}
+.award{display:inline-block;margin-top:12px;border-radius:12px;background:#112045;padding:6px 15px;font-size:14px;color:#7bffec}
+#dock{position:absolute;inset:0;z-index:5;background:#040d24e8;display:grid;place-items:center}
+#dock article{box-shadow:0 9px 32px #020820ba,inset 0 2px #88bcff75;border:1px solid #659ee1;border-radius:26px;background:linear-gradient(160deg,#1e4277,#0e1839 75%);padding:20px 15px;width:min(94%,410px);max-height:96%;overflow:auto}
+#dock *,#panel article,#panel article *{touch-action:pan-y}
+#dock,#panel{touch-action:pan-y}
+#dock header{display:flex;align-items:center;gap:12px;font-size:26px}
+#tally{margin-left:auto;color:#ffe05b;font-size:16px}
+#back{font-size:21px;width:33px;height:33px;padding:0}
+#dock h2{font-size:14px;color:#9dcbff;margin:18px 0 8px}
+#ports{display:flex;gap:5px;flex-wrap:wrap}
+#dock button[aria-pressed]{background:#10244a;border:2px solid #3b5584;border-radius:14px;font-weight:800;box-shadow:none}
+#ports button{height:auto;min-height:85px;padding:10px 0;gap:5px;flex:1 1 29%;font-size:14px}
+#ports strong{color:#ffd646;letter-spacing:1px;font-size:17px}
+#fleet button{display:flex;align-items:center;gap:8px;width:100%;margin:5px 0;height:57px}
+#dock button[aria-pressed=true]{border-color:#5fefff;background:linear-gradient(160deg,#125ead,#162f62)}
+#dock span{color:#c2ddff;font-size:12px}
+#fleet b,#fleet em{white-space:nowrap}
+#dock i{font:900 27px Arial;width:23px}
+#dock em{margin-left:auto;color:#ffe885;font:900 12px Arial}
+#dock button:disabled{opacity:.62}
+#dock #sail{border-radius:16px;width:100%;height:52px;background:linear-gradient(#fff086,#ffa729);color:#2c1a40;font-size:20px;font-weight:900;box-shadow:0 5px #b34d20;border-color:#fff396;margin-top:17px}
+@keyframes enterPanel{from{transform:translateY(16px);opacity:.3}to{transform:translateY(0);opacity:1}}
+@keyframes landStar{0%{opacity:0;transform:scale(.2) rotate(-25deg)}66%{opacity:1;transform:scale(1.45) rotate(7deg)}100%{transform:scale(1)}}
+@media(prefers-reduced-motion:no-preference) and (min-height:480px){
+#panel.show article{animation:enterPanel .24s ease-out}
+.badges .lit b{animation:landStar .32s .14s both}
+.badges .lit:nth-child(2) b{animation-delay:.32s}
+.badges .lit:nth-child(3) b{animation-delay:.5s}
+}
+#ports button:nth-child(4){display:flex;min-height:40px;justify-content:center;gap:12px}
+@media(max-width:355px){
+#dock article{padding:13px 9px}
+#fleet button{gap:4px;padding:5px}
+#dock span,#dock em{font-size:11px}
+#ports button{font-size:12px}
+#panel p{font-size:13px}
+#dock h2{font-size:12px}
+nav button{width:35px;height:35px;padding:5px}
+}
+@media(max-height:580px){#panel article{transform:none;padding:9px 0}}
 </style>
 <main>
 <canvas id="game"></canvas><canvas id="hud"></canvas>
 <nav><button id="sound" aria-label="切换音效"><svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Z"/><path id="tone" fill="none" stroke="white" stroke-width="2.4" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg></button><button id="pause" aria-label="暂停"><svg viewBox="0 0 24 24"><path d="M5 4h5v16H5zm9 0h5v16h-5z"/></svg></button></nav>
-<div id="panel"><article><small>TIDEFORGE RUSH</small><h1></h1><p></p><button id="next"></button><button id="retry">重新挑战</button></article></div>
+<button id="dockBtn">船坞</button>
+<div id="dock" hidden role="dialog" aria-label="船坞"><article>
+<header>船坞<div id="tally"></div><button id="back" aria-label="返回">×</button></header>
+<h2>通关 · 满编 · 无伤　三星解锁本站金翼</h2>
+<div id="ports"></div><h2>潮汐弹 · 满能量自动发射</h2><div id="fleet"></div>
+<button id="sail"></button>
+</article></div>
+<div id="panel"><article><small>TIDEFORGE RUSH</small><h1></h1><div id="achievements"></div><p></p><button id="next"></button><button id="retry">重新挑战</button><button id="shipyard">船坞</button></article></div>
 <div id="load">潮汐熔炉 · 正在装填…</div>
 </main>
 <script>window.onerror=()=>{document.querySelector('#load').innerText='启动失败，请开启 WebGL 2 并刷新页面'};/*GAME*/</script>

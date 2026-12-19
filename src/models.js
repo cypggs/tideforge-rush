@@ -175,38 +175,55 @@ export function soldier(p, foe) {
     },
   }
 }
-export function turret(p) {
-  const root = group(p),
-    tube = group(root, 0, 0.8, 0)
-  drum(root, ink, 0, 0.16, 0, 0.87, 0.32, 1.02, 24)
-  drum(root, gold, 0, 0.31, 0, 0.91, 0.13)
-  drum(root, 0x046cf8, 0, 0.46, 0, 0.73, 0.26, 0.88)
-  tire(root, ice, 0, 0.575, 0, 0.66, 0.051).rotation.x = 1.57
-  for (let i = 0; i < 14; i++) {
-    const a = (i * Math.PI) / 7
-    box(root, steel, Math.sin(a) * 0.919, 0.224, Math.cos(a) * 0.919, 0.23, 0.22, 0.16, 0).rotation.y = a
-  }
-  for (const k of [-1, 1]) {
-    box(root, 0x0051d8, k * 0.55, 0.74, 0.01, 0.36, 0.72, 0.99, 0.155)
-    box(root, ice, k * 0.55, 1.1, 0, 0.119, 0.05, 0.59, 0.02)
-    drum(root, gold, k * 0.74, 0.8, 0, 0.192, 0.066).rotation.z = 1.57
-  }
-  oval(tube, 0x0399ff, 0, 0.06, 0.24, 0.54, 0.56, 0.55)
-  const pipe = (c, s, r, h) => {
-    drum(tube, c, 0, 0.12, -s, r, h).rotation.x = 1.57
-  }
-  pipe(ink, 0.64, 0.443, 1.1)
-  pipe(0x05a3ff, 0.4, 0.498, 0.67)
-  pipe(gold, 0.77, 0.514, 0.131)
-  pipe(steel, 1.04, 0.532, 0.26)
-  pipe(ice, 1.18, 0.528, 0.061)
-  pipe(ink, 1.23, 0.426, 0.054)
-  box(tube, cream, 0, 0.62, 0.11, 0.136, 0.092, 0.62, 0.04)
-  for (const k of [-1, 1])
-    box(tube, ice, k * 0.205, 0.31, 0.708, 0.26, 0.084, 0.075, 0.03).rotation.z = k * 0.21
-  fuse(root)
-  fuse(tube)
-  return { root, tube }
+// Each recruit pilots a separate armored launch sled. One rigid mesh per
+// operator keeps all six barrels visible without duplicating the run atlas.
+export function battery(p, trim, capacity, golden) {
+  const root = group(p)
+  const pilots = Array.from({ length: capacity }, (_, i) => {
+    const pod = group(root),
+      accent = i === 0 ? gold : trim
+    // Twin skids and a rear thruster.
+    box(pod, ink, 0, 0.135, 0, 0.74, 0.25, 1.28, 0.065)
+    box(pod, golden ? 0xd88609 : 0x1552cb, 0, 0.278, 0.05, 0.71, 0.214, 1.19, 0.074)
+    box(pod, accent, 0, 0.277, 0.64, 0.5, 0.1, 0.032)
+    for (const k of [-1, 1]) {
+      box(pod, steel, k * 0.319, 0.265, -0.16, 0.116, 0.26, 0.94, 0.048)
+      box(pod, ice, k * 0.32, 0.407, -0.16, 0.068, 0.04, 0.58)
+    }
+    // Launch tube, muzzle, sights.
+    for (const [c, z, r, h] of [
+      [ink, -0.766, 0.224, 0.93],
+      [0x199dff, -0.61, 0.246, 0.49],
+      [accent, -0.91, 0.265, 0.135],
+      [steel, -1.11, 0.29, 0.242],
+      [ice, -1.237, 0.279, 0.048],
+      [ink, -1.27, 0.228, 0.031],
+    ])
+      drum(pod, c, 0, 0.615, z, r, h, r, 10).rotation.x = 1.57
+    box(pod, cream, 0, 0.878, -0.67, 0.069, 0.04, 0.25)
+    // The helmet ridge, radio pack and gloved hands read from behind.
+    box(pod, 0x0673fb, 0, 0.621, 0.15, 0.463, 0.546, 0.421, 0.101)
+    box(pod, ink, 0, 0.675, 0.405, 0.373, 0.393, 0.176, 0.05)
+    box(pod, accent, 0, 0.723, 0.507, 0.245, 0.106, 0.035)
+    box(pod, 0x17234c, 0, 1.012, 0.078, 0.665, 0.36, 0.61, 0.14)
+    box(pod, golden ? 0xffb31f : 0x0698ff, 0, 1.155, 0.08, 0.699, 0.465, 0.68, 0.17)
+    box(pod, accent, 0, 1.318, 0.108, 0.136, 0.178, 0.641, 0.056)
+    for (const k of [-1, 1]) {
+      drum(pod, accent, k * 0.337, 1.044, 0.088, 0.138, 0.078, 0.128, 9).rotation.z = 1.57
+      oval(pod, 0x137aff, k * 0.293, 0.806, -0.105, 0.128, 0.175, 0.309, 8)
+      box(pod, trim, k * 0.277, 0.81, -0.344, 0.203, 0.224, 0.216, 0.05)
+    }
+    for (const k of [-1, 1]) box(pod, accent, k * 0.26, 0.59, 0.425, 0.1, 0.18, 0.204, 0.04)
+    if (golden) {
+      for (const k of [-1, 1]) {
+        box(pod, gold, k * 0.25, 0.56, 0.46, 0.17, 0.18, 0.74, 0.044).rotation.x = -0.5
+        box(pod, lemon, k * 0.25, 0.81, 0.79, 0.174, 0.12, 0.15)
+      }
+    }
+    fuse(pod)
+    return pod
+  })
+  return { root, pilots }
 }
 export function colossus(p, bone) {
   const root = group(p),

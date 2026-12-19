@@ -318,11 +318,14 @@ export function portal(scene, g) {
   const big = g.n > 10,
     w = g.w,
     h = big ? 1.94 : g.mul ? 1.72 : 1.31
-  const colors = big
-    ? ['#fff388', '#ffac00', '#ed4900']
-    : g.mul
-      ? ['#fdb4ff', '#c83cff', '#5b0ad6']
-      : ['#aaffff', '#06bcff', '#0052e7']
+  const colors =
+    g.n === 0
+      ? ['#ecff8b', '#22fba1', '#008364']
+      : big
+        ? ['#fff388', '#ffac00', '#ed4900']
+        : g.mul
+          ? ['#fdb4ff', '#c83cff', '#5b0ad6']
+          : ['#aaffff', '#06bcff', '#0052e7']
   for (const k of [-1, 1]) {
     box(root, 0x292848, (k * w) / 2, 0.14, 0, 0.32, 0.28, 0.53)
     box(root, colors[2], (k * w) / 2, h / 2, 0, 0.177, h + 0.19, 0.22)

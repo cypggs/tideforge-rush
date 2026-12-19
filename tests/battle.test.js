@@ -33,12 +33,44 @@ test('Correct troop mass even if the draw budget has been reached', () => {
     )
   }
 })
-test('Crossing a +1 gate cannot compound recursively', () => {
+test('A blue gate recruits exactly once, without cloning the squad that touched it', () => {
   const b = new Battle()
   b.fire(-3.6, 2.8)
-  b.multiply(b.blue[0], b.gates[0], 0)
-  b.multiply(b.blue[1], b.gates[1], 1)
-  assert.equal(b.blue.length, 2)
+  for (let i = 0; i < 40; i++) b.multiply(b.blue[0], b.gates[0], 0)
+  assert.equal(b.crew, 2)
+  assert.equal(b.blue.length, 1)
+  assert.equal(b.spawned, 0)
+  b.advanceBoss()
+  assert.ok(b.gates[0].off)
+})
+test('Aiming right from rest does not spend the middle recruit', () => {
+  const b = new Battle()
+  b.aim = 3.67
+  b.live = true
+  for (let i = 0; i < 60; i++) b.step()
+  assert.equal(b.crew, 2)
+  assert.ok(b.gates[2].used)
+  assert.ok(!b.gates[1].used)
+})
+test('Every shot has one runner per gunner, through lane changes, boost, and a restart', () => {
+  const seen = new Set()
+  let boosted = 0
+  const b = new Battle()
+  b.live = true
+  for (let tick = 0; tick < 770; tick++) {
+    b.aim = tick < 70 ? 0 : tick < 230 ? -3.6 : tick < 415 ? 3.6 : 0
+    const { shots, rounds, crew } = b
+    b.step()
+    if (b.shots !== shots) {
+      assert.equal(b.rounds - rounds, crew)
+      seen.add(crew)
+      if (b.boost) boosted++
+    }
+  }
+  assert.deepEqual([...seen], [1, 2, 3, 4, 5, 6])
+  assert.ok(boosted > 0)
+  assert.equal(b.crew, 6)
+  assert.equal(new Battle().crew, 1)
 })
 test('A collision spends one runner on each side', () => {
   const b = new Battle()
@@ -94,18 +126,18 @@ test('Enemy positions, formation and gates remain still for 10 seconds before to
     const initial = JSON.stringify(b)
     for (let i = 0; i < 600; i++) b.step()
     assert.equal(JSON.stringify(b), initial)
-    assert.ok(b.red.every((r) => r.s > b.gates[6].s))
+    assert.ok(b.red.every((r) => r.s > b.gates.filter((g) => g.mul && g.n < 10).at(-1).s))
     assert.equal(b.peak, 0)
   }
 })
-test('The first volley spans the muzzle and the orange gate sends reinforcements to both flanks', () => {
+test('One first shot grows into a fan spreading to both flanks', () => {
   const b = new Battle()
   b.live = true
   b.step()
-  assert.equal(b.blue.length, 4)
-  for (let i = 0; i < 29; i++) b.step()
-  const xs = b.blue.filter((a) => a.s > 2.8).map((a) => a.x)
-  assert.ok(Math.max(...xs) - Math.min(...xs) > 1.2)
+  assert.equal(b.blue.length, 1)
+  assert.equal(b.rounds, 1)
+  for (let i = 0; i < 30; i++) b.step()
+  assert.equal(b.crew, 2)
   for (let i = 0; i < 330; i++) b.step()
   assert.ok(b.blue.some((a) => a.x < -5.5))
   assert.ok(b.blue.some((a) => a.x > 5.5))

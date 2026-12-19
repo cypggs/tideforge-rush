@@ -1,7 +1,9 @@
 import { ContactSmoke, explosion, rout } from './impact.js'
 import * as T from 'three'
 import { Battle, clamp, dt } from './battle.js'
-import { group, turret, colossus } from './models.js'
+import { modules, capacity, slot } from './voyage.js'
+import { debrief, kit, setupDock, mastered } from './dock.js'
+import { group, battery, colossus } from './models.js'
 import { DEPTH, lights, army, arena, keg, portal, radial, sheet } from './world.js'
 const $ = (s) => document.querySelector(s)
 const hud = $('#hud'),
@@ -53,7 +55,8 @@ let fx = [],
   played = {},
   held = 0
 try {
-  stage = +localStorage.tideforgeLevel || 0
+  const saved = Number(localStorage.tideforgeLevel)
+  if (Number.isSafeInteger(saved) && saved >= 0) stage = saved
   muted = localStorage.tideforgeMuted === '1'
 } catch {}
 function sound(type) {
@@ -61,6 +64,9 @@ function sound(type) {
   let t = audio.currentTime
   if (t < (played[type] || 0)) return
   const tones = {
+    join: [330 * 1.122 ** (game.crew - 2), 720 * 1.122 ** (game.crew - 2), 0.29, 0.088],
+    block: [885, 356, 0.33, 0.1],
+    pulse: [255, 31, 0.44, 0.18],
     core: [1170, 326, 0.24, 0.082],
     shot: [178, 60, 0.075, 0.041],
     poof: [125, 30, 0.055, 0.035],
@@ -74,6 +80,7 @@ function sound(type) {
     win: [449, 905, 0.54, 0.09],
     lose: [240, 58, 0.85, 0.12],
     boost: [320, 1090, 0.44, 0.085],
+    perfect: [820, 2100, 0.38, 0.11],
     dodge: [774, 1160, 0.15, 0.064],
   }
   if (!tones[type]) return
@@ -108,21 +115,41 @@ function burst(type, x, s, g) {
   if (type === 'win' || type === 'lose') endAt = time
   const notices = {
     core: '核心暴击  +99',
-    boost: '三连速射',
+    block: '冰盾格挡',
+    boost: modules[kit()].name + ' · 潮汐弹',
     rage: '巨兽狂暴',
+    perfect: '极限闪避 · 满能量',
     dodge: '闪避 +39%',
     boom: '熔芯引爆',
     hurt: '装甲 −1',
   }
-  if (notices[type] && !(type === 'boost' && time - blast < 0.45)) {
+  if (type === 'join' || type === 'pulse') {
+    fx.push({
+      kind: type,
+      x,
+      s,
+      start: time,
+      life: type === 'join' ? 0.78 : 0.67,
+      value: type === 'join' ? game.crew : g,
+    })
+    if (navigator.vibrate) navigator.vibrate(type === 'join' ? 14 : 24)
+    return
+  }
+  if (type === 'shot') return
+  if (
+    notices[type] &&
+    !(type === 'boost' && (time - blast < 0.45 || (msg === notices.perfect && time < until)))
+  ) {
     msg = notices[type]
     until = time + 0.86
   }
   if (['quake', 'boom', 'hurt'].includes(type) && navigator.vibrate) navigator.vibrate(32)
   if (
+    type === 'block' ||
     type === 'core' ||
     type === 'warn' ||
     type === 'boost' ||
+    type === 'perfect' ||
     type === 'dodge' ||
     type === 'hurt' ||
     type === 'rage'
@@ -142,7 +169,7 @@ function burst(type, x, s, g) {
   }
   const count = {
     hit: 1,
-    shot: 2,
+
     gate: 3,
     flood: 6,
     quake: 38,
@@ -157,7 +184,7 @@ function burst(type, x, s, g) {
       kind: type,
       x,
       s,
-      y: type === 'shot' ? 1 : 0.4,
+      y: 0.4,
       vx: d * (Math.random() - 0.5),
       vs: d * (Math.random() - 0.5),
       vy: (0.25 + Math.random()) * (large ? 8 : 3),
@@ -184,9 +211,9 @@ function reset() {
   }
   level = group(scene)
   level.scale.z = DEPTH
-  game = new Battle(stage, burst)
+  game = new Battle(stage, burst, kit())
   boss = colossus(level, game.cfg.bone)
-  gun = turret(level)
+  gun = battery(level, modules[kit()].tint, capacity, mastered(stage))
   gun.root.scale.z = 1 / DEPTH
   world = arena(level, game.cfg)
   scene.background = level.background
@@ -195,7 +222,7 @@ function reset() {
   barrel.scale.z = 1 / DEPTH
   portals = game.gates.map((g) => portal(level, g))
   shade = sheet(level, shadow, 8.9, 5.9, 0, 0.039, -22, true, 0.89)
-  sheet(gun.root, shadow, 3.5, 2.91, 0.18, 0.052, 0.21, true)
+  gun.shadow = sheet(gun.root, shadow, 1, 2.18, 0, 0.052, 0.21, true)
   fx = []
   blast = -10
   smoke.clear()
@@ -203,6 +230,9 @@ function reset() {
   paused = false
   pointer = null
   panel.className = ''
+  $('#dockBtn').textContent = mastered(stage) ? '★ 金翼 · 船坞' : '船坞'
+  $('#dockBtn').hidden = false
+  $('nav').hidden = false
 }
 function resize() {
   const w = hud.clientWidth,
@@ -214,7 +244,7 @@ function resize() {
   hud.height = Math.round((hud.width * h) / w)
   ctx.setTransform(hud.width / W, 0, 0, hud.height / H, 0, 0)
   cam.aspect = w / h
-  cam.fov = (2 * Math.atan(Math.max(0.59, 0.308 / cam.aspect)) * 180) / Math.PI
+  cam.fov = (2 * Math.atan(Math.max(0.59, 0.319 / cam.aspect)) * 180) / Math.PI
   cam.updateProjectionMatrix()
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality, 850 / w))
   renderer.setSize(w, h, false)
@@ -289,13 +319,34 @@ function effects() {
     const t = time - a.start,
       u = t / a.life
     ctx.globalAlpha = 1 - u * u
+    if (a.kind === 'join' || a.kind === 'pulse') {
+      const join = a.kind === 'join'
+      const [x, y] = project(a.x, join ? 0.9 : 3, a.s)
+      const color = join ? '#80fffe' : '#ffe35b'
+      circle(x, y, 12 + u * (join ? 47 : 120), color, 6 * (1 - u) + 0.2)
+      for (let k = 0; k < 10; k++) {
+        const theta = (k * Math.PI) / 5,
+          rr = 16 + u * (k % 2 ? 71 : 58)
+        ctx.fillStyle = k % 2 ? color : '#fff'
+        ctx.fillRect(x + rr * Math.cos(theta), y + rr * Math.sin(theta), 5, 6)
+      }
+      label(
+        join ? (a.value === capacity ? '满编！' : '炮手 +1') : '−' + a.value,
+        x,
+        y - 18 - u * 43,
+        23 + Math.sin(u * Math.PI) * 5,
+        color,
+        4,
+      )
+      continue
+    }
     if (a.kind === 'ring') {
       const [x, y] = project(a.x, 0.32, a.s)
       circle(x, y, 6 + u * 36, a.color, 3 * (1 - u))
       continue
     }
     const [x, y] = project(a.x + t * a.vx, a.y + t * (a.vy - t * 5), a.s + t * a.vs)
-    const r = (1 - u * 0.7) * (a.kind === 'shot' ? 6 : 4)
+    const r = (1 - u * 0.7) * 4
     {
       ctx.fillStyle = a.color
       if (a.kind === 'hit') circle(x, y, r * 0.78, '#ffeda9')
@@ -303,6 +354,43 @@ function effects() {
     }
   }
   ctx.globalAlpha = 1
+}
+function firepower() {
+  const { crew, pulse, shield, boost, recoil } = game
+  const tint = '#' + modules[kit()].tint.toString(16)
+  const [cx, cy] = project(game.x, 0.61, 0)
+  if (shield) {
+    ctx.strokeStyle = '#b4cbff'
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.ellipse(cx, cy + 6, 24 + crew * 16, 42, 0, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  if (recoil > 0.22) {
+    for (let i = 0; i < crew; i++) {
+      const [x, y] = project(game.x + slot(i, crew), 0.6, 0.97)
+      ctx.globalAlpha = recoil
+      circle(x, y, boost ? 10 : 7, boost ? '#ffb600' : tint)
+      circle(x, y, boost ? 6 : 4, '#fff')
+    }
+    ctx.globalAlpha = 1
+  }
+  if (pulse) {
+    for (let i = 7; i >= 0; i--) {
+      const [x, y] = project(pulse.x, 1.12, pulse.s - i * 0.5)
+      ctx.globalAlpha = 1 - i * 0.115
+      circle(x, y, 25 - i * 3, tint)
+      circle(x, y, 15 - i * 2, '#fff')
+      if (!i) {
+        circle(x, y, 31 + 3 * Math.sin(time * 31), '#fff', 3)
+        for (let j = 0; j < 3; j++) {
+          const theta = time * 10 + j * 2.094
+          circle(x + 32 * Math.cos(theta), y + 32 * Math.sin(theta), 6, tint)
+        }
+      }
+    }
+    ctx.globalAlpha = 1
+  }
 }
 function drawHUD() {
   const { boss: b, gates, barrel: hp, hearts, charge, boost, cfg } = game
@@ -341,16 +429,17 @@ function drawHUD() {
     label('横移躲避', W / 2, H * 0.716, 21, '#ffed85', 5)
   }
   smoke.draw(ctx, project, time)
+  firepower()
   effects()
   explosion(ctx, project, time - blast)
   gates.forEach((g, i) => {
     if (!portals[i].root.visible) return
     const [x, y] = project(g.x, portals[i].h * 0.6, g.s)
     label(
-      (g.mul ? '×' : '+') + g.n,
+      g.n === 0 ? '蓄能' : g.n === 1 ? '♟ +1' : (g.mul ? '×' : '+') + g.n,
       x,
       y,
-      (g.n > 10 ? 26 : g.mul ? 23 : 17) + g.glow * 3,
+      (g.n > 10 ? 26 : g.mul ? 23 : g.n === 1 ? 21 : 16) + g.glow * 3,
       g.glow > 0.4 ? '#ffff92' : 'white',
       4,
     )
@@ -384,7 +473,7 @@ function drawHUD() {
     ctx.stroke()
     label('+99', x, y, 19 + Math.sin(time * 5) * 1.5, '#fffca8', 4)
   }
-  if (b.rage || game.burn > 0) {
+  if (b.rage || game.burn > 0 || game.ignite > 0) {
     const [x, y] = project(b.x, 2.3, b.s)
     const g = ctx.createRadialGradient(x, y, 15, x, y, 143)
     g.addColorStop(0, '#ff600000')
@@ -436,29 +525,48 @@ function drawHUD() {
   label(String(stage + 1).padStart(2, '0'), 37, top + 23, 20, 'white', 2)
   label(cfg.name, high ? 85 : 99, top + 22, high ? 13 : 16, '#fff', 0)
   const y = H - 43
-  rect(13, y - 18, 114, 36, 17, '#121b3cea')
-  for (let i = 0; i < 3; i++) label('♥', 37 + i * 32, y + 1, 25, i < hearts ? '#ff3f61' : '#525775', 2)
-  rect(139, y - 18, 268, 36, 17, '#121b3cea')
-  rect(150, y - 8, 243, 16, 8, '#394368')
-  const energy = boost > 0 ? boost / 4 : clamp(charge, 0, 1)
-  if (energy) rect(150, y - 8, 243 * energy, 16, 8, boost ? '#ff8e0b' : '#10eaff')
-  label(boost ? '三连速射' : '超载  ' + Math.round(energy * 100) + '%', 272, y + 1, 15, '#fff', 3)
+  rect(10, y - 22, 400, 48, 19, '#0a1231f5')
+  for (let i = 0; i < 3; i++) label('♥', 31 + i * 25, y + 3, 21, i < hearts ? '#ff4567' : '#454e76', 2)
+  const full = game.crew === capacity
+  label((full ? '满编 ' : '齐射 ') + game.crew + ' 发', 147, y - 4, 15, full ? '#ffdf55' : '#abfaff', 1)
+  for (let i = 0; i < capacity; i++)
+    rect(103 + i * 15, y + 8, 12, 6, 2, i < game.crew ? (full ? '#ffb822' : '#2cedff') : '#394368')
+  rect(205, y - 11, 194, 26, 11, '#303e67')
+  const energy = clamp(boost > 0 ? boost / 4 : charge, 0, 1)
+  if (energy) rect(205, y - 11, 194 * energy, 26, 11, boost ? '#ff8615' : '#00bcd3')
+  label(
+    boost
+      ? '超载连射  ' + boost.toFixed(1) + 's'
+      : modules[kit()].name + '  ' + Math.round(energy * 100) + '%',
+    301,
+    y + 1,
+    16,
+    '#fff',
+    2,
+  )
   if (measure && fpsText) {
     rect(15, top + 51, 103, 25, 9, '#101938df')
     label(fpsText, 66, top + 64, 13, '#a5fafa', 0)
   }
-  if (!game.live && !game.result) {
-    const yy = H * 0.717
-    rect(76, yy - 24, 268, 48, 24, '#15163edc')
-    label('按住左右滑动 · 自动出兵', 210, yy + 1, 18, '#fff', 2)
-    for (const k of [-1, 1])
-      label(k === 1 ? '›' : '‹', 210 + k * (145 + 6 * Math.sin(time * 6)), yy - 2, 42, '#ffdf46', 5)
-  } else if (time < until) label(msg, 210, H * 0.646, 25, '#ffe462', 5)
+  const missing = game.crew < capacity
+  let tip = ''
+  if (!game.live) tip = '左右滑动 · 打中 +1 招炮手'
+  else if (game.time > 1.2 && game.time < 9 && missing) {
+    const target = gates.find((g) => g.n === 1 && !g.off)
+    if (target)
+      tip = target.x < -2 ? '‹  左路招募 · 每人多一发' : target.x > 2 ? '右路还有炮手  ›' : '回中路招募'
+  } else if (game.time < 9 && !missing) tip = '满编！ 中路倍增 · 右桶引爆'
+  if (b.mode !== 'warn' && tip) {
+    const yy = game.live ? H - 92 : H * 0.716
+    rect(79, yy - 17, 262, 34, 17, '#11183eea')
+    label(tip, 210, yy, 16, '#fff7a5', 2)
+  }
+  if (game.live && time < until) label(msg, 210, H * 0.652, 20, '#ffe462', 5)
 }
 function render() {
   const b = game.boss,
     shake = game.shake ** 2
-  const pos = game.x * 0.31 - 1.38
+  const pos = game.x * 0.81
   cam.position.set(
     pos + shake * Math.sin(time * 123),
     15.35 + Math.max(0, (b.s - 16) * 0.048) + shake * Math.cos(time * 72),
@@ -467,8 +575,18 @@ function render() {
   cam.rotation.order = 'YXZ'
   cam.rotation.set(-0.659, pos * 0.047, 0)
   gun.root.position.x = game.x
-  gun.tube.position.z = game.recoil * 0.19
-  gun.root.rotation.y = (game.x - game.aim) * 0.084
+  gun.shadow.scale.x = game.crew * 0.88 + 1.24
+  gun.pilots.forEach((m, i) => {
+    m.visible = i < game.crew
+    if (!m.visible) return
+    const age = game.time - game.enlisted[i]
+    const bounce = Math.sin(Math.min(1, age / 0.29) * Math.PI)
+    const offset = slot(i, game.crew)
+    m.position.set(offset, bounce * 0.66, game.recoil * 0.115)
+    m.scale.setScalar(1 + 0.23 * bounce)
+    m.rotation.y = offset * 0.074
+    m.rotation.z = clamp(game.x - game.aim, -1, 1) * 0.1
+  })
   gun.root.visible = !game.inv || Math.sin(time * 31) > -0.53
   const k = Math.sin(game.time * 5),
     warn = b.mode === 'warn',
@@ -538,17 +656,25 @@ function menu() {
     won = done === 'win'
   paused = true
   pointer = null
+  $('#dockBtn').hidden = true
+  $('nav').hidden = true
+  const best = debrief(game)
+
   $('h1').textContent = done ? (won ? '突破成功' : '防线失守') : '已暂停'
   let summary = done
-    ? '歼敌 ' +
+    ? game.cfg.name +
+      '  ·  ' +
+      game.time.toFixed(1) +
+      ' 秒  ·  ' +
+      game.crew +
+      ' 人齐射\n歼敌 ' +
       game.kills +
       '  ·  闪避 ' +
       game.dodges +
-      '  ·  ' +
-      game.time.toFixed(1) +
-      ' 秒\n' +
-      (won ? '已攻克 ' + game.cfg.name : '左路蓄能 · 中路倍增 · 右路引爆')
-    : '左路蓄能 · 中路倍增 · 右路引爆\n避开红色区域，保护炮台'
+      '  ·  潮汐弹 ' +
+      game.surges
+    : '蓝门招募 · 紫门倍增 · 火桶引爆\n左上绿门蓄能，闪出虚线躲避跳砸'
+  if (best) summary += '\n' + best
   if (measure && intervals.length) {
     const sorted = intervals.slice().sort((a, b) => a - b)
     const avg = (intervals.length * 1000) / intervals.reduce((a, b) => a + b, 0)
@@ -565,6 +691,7 @@ function menu() {
   panel.className = 'show'
 }
 function start() {
+  $('#dockBtn').hidden = true
   unlock()
   game.live = true
 }
@@ -573,7 +700,7 @@ function target(e) {
   game.aim = clamp(((e.clientX - rect.left) / rect.width - 0.5) * 11.5, -4.38, 4.38)
 }
 hud.onpointerdown = (e) => {
-  if (paused || game.result || pointer !== null || !e.isPrimary) return
+  if (!$('#dock').hidden || paused || game.result || pointer !== null || !e.isPrimary) return
   pointer = e.pointerId
   hud.setPointerCapture(pointer)
   start()
@@ -598,6 +725,8 @@ $('#next').onclick = () => {
   } else {
     paused = false
     panel.className = ''
+    $('nav').hidden = false
+    $('#dockBtn').hidden = game.live
     unlock()
   }
 }
@@ -614,9 +743,13 @@ $('#sound').onclick = () => {
   } catch {}
 }
 document.onvisibilitychange = () => {
-  if (document.hidden && game.live && !game.result) menu()
+  if (document.hidden && game.live && !paused && !game.result) menu()
 }
 document.onkeydown = (e) => {
+  if (!$('#dock').hidden) {
+    if (e.key === 'Escape') $('#back').click()
+    return
+  }
   if (e.key === 'Escape' && !game.result) {
     if (paused) $('#next').click()
     else menu()
@@ -657,7 +790,7 @@ function frame(now) {
     }
   }
   last = now
-  if (!paused) {
+  if (!paused && $('#dock').hidden) {
     time += elapsed
     acc += elapsed
     while (acc >= dt) {
@@ -670,6 +803,16 @@ function frame(now) {
   }
   requestAnimationFrame(frame)
 }
+setupDock(
+  () => stage,
+  (selected) => {
+    stage = selected
+    try {
+      localStorage.tideforgeLevel = stage
+    } catch {}
+    reset()
+  },
+)
 reset()
 resize()
 soundIcon()

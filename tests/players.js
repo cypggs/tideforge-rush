@@ -51,6 +51,11 @@ function play(pattern, id, attempt, slow) {
     b.step()
   }
   return {
+    crew: b.crew,
+    perfect: b.perfect,
+    volleys: b.shots,
+    rounds: b.rounds,
+    surges: b.surges,
     won: b.result === 'win',
     time: +b.time.toFixed(2),
     dodges: b.dodges,

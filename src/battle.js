@@ -1,3 +1,4 @@
+import { capacity, slot } from './voyage.js'
 export const clamp = (n, a, b) => Math.min(b, Math.max(a, n))
 export const levels = [
   { name: '珊瑚港', title: 'CORAL PORT', hp: 5600, pace: 0.51, feed: 15 },
@@ -6,9 +7,18 @@ export const levels = [
 ]
 export const dt = 1 / 60
 export class Battle {
-  constructor(stage = 0, emit = () => {}) {
+  constructor(stage = 0, emit = () => {}, kit = 0) {
+    this.crew = 1
+    this.kit = kit
+    this.shield = kit === 2
+    this.rounds = 0
+    this.surges = 0
+    this.perfect = 0
+    this.pulse = null
+    this.ignite = 0
+    this.enlisted = [-10]
     this.stage = stage
-    this.cfg = levels[stage % 3]
+    this.cfg = levels[stage % levels.length]
     this.emit = emit
     this.time =
       this.x =
@@ -52,7 +62,17 @@ export class Battle {
     this.gates = []
     const gate = (x, s, w, n, mul = false, lock = false) =>
       this.gates.push({ x, s, w, n, mul, lock, glow: 0 })
-    for (let i = 0; i < 5; i++) gate(-3.65, 2.8 + i * 1.95, 3.12, 1)
+    // One hit recruits a permanent gunner for this battle. The three lanes
+    // offer a recruit on the first row, with two more to the left.
+    for (const [x, s] of [
+      [-3.65, 2.86],
+      [0, 2.86],
+      [3.65, 2.86],
+      [-3.65, 5.62],
+      [-3.65, 8.52],
+    ])
+      gate(x, s, 3.18, 1)
+    gate(-3.65, 11.08, 3.12, 0)
     gate(0, 5, 3.66, move ? 4 : 3, true)
     gate(0, 9.4, 3.66, move ? 3 : 4, true)
     gate(3.65, 10.4, 3.1, 99, false, true)
@@ -75,7 +95,7 @@ export class Battle {
   enemy(x, s) {
     this.red.push({ x, s, p: this.rand() * 6, v: 0.83 + this.rand() * 0.49, h: 1 })
   }
-  fire(x, s, gate = -1, h = 1, damage = h, spread = 0, plus = true) {
+  fire(x, s, gate = -1, h = 1, damage = h, spread = 0) {
     const r = this.rand() * 2 - 1
     this.blue.push({
       x,
@@ -86,15 +106,20 @@ export class Battle {
       gate,
       h,
       damage,
-      plus,
       age: 0,
       fan: 0,
     })
   }
   hit() {
     if (this.inv > 0) return
+    if (this.shield) {
+      this.shield = false
+      this.inv = 1.45
+      this.emit('block', this.x, 0)
+      return
+    }
     this.hearts--
-    this.inv = this.first ? 2.15 : 1.35
+    this.inv = this.first ? 2.15 : 1.75
     this.shake = 0.47
     this.emit('hurt', this.x, 0)
   }
@@ -108,8 +133,10 @@ export class Battle {
     if (Math.abs(this.x - b.target) < 2.04) this.hit()
     else {
       this.dodges++
-      this.charge += 0.39
-      this.emit('dodge', this.x, 1)
+      const perfect = this.time - b.lastDanger <= 0.36
+      if (perfect) this.perfect++
+      this.charge += perfect ? 1 : 0.39
+      this.emit(perfect ? 'perfect' : 'dodge', this.x, 1)
     }
     b.next = this.time + (b.rage ? 3.1 : 5.4)
   }
@@ -128,6 +155,7 @@ export class Battle {
       b.x += (Math.sin(t * 1.25) * 0.55 - b.x) * dt * 2.5
       if (t >= b.next) {
         b.mode = 'warn'
+        b.lastDanger = t
         b.target = clamp(this.x, -3.45, 3.45)
         b.land = t + (b.rage ? 1.13 : 1.55) + (this.first ? 0.23 : 0)
         this.emit('warn', b.target, b.s)
@@ -137,7 +165,13 @@ export class Battle {
       b.jump = Math.sin(u * Math.PI) * (this.cfg.bone ? 1.1 : 3)
       b.x += (b.target * 0.54 - b.x) * dt * 4
       b.s -= dt * 1.85 * u
+      if (Math.abs(this.x - b.target) < 2.04) b.lastDanger = t
       if (t >= b.land) this.strike()
+    }
+    if (this.ignite > 0) {
+      b.hp -= dt * 82
+      this.ignite = Math.max(0, this.ignite - dt)
+      b.flash = 0.045
     }
     if (this.burn > 0) {
       b.hp -= dt * 92
@@ -148,22 +182,30 @@ export class Battle {
       for (const g of this.gates) if (g.mul && g.n < 10) g.x = Math.sin(t * 1.15 + g.n * 2.9) * 1.36
     for (const g of this.gates) {
       g.glow = Math.max(0, g.glow - dt * 4)
-      g.off = g.s > b.s - 0.65
+      g.off = !!g.used || g.s > b.s - 0.65
     }
   }
   multiply(a, g, i) {
-    if (!g.mul && !a.plus && g.n === 1) return
+    if (g.n === 1) {
+      if (g.used || this.crew >= capacity) return
+      g.used = g.off = true
+      this.crew++
+      this.enlisted.push(this.time)
+      this.charge += 0.155
+      this.emit('join', g.x, g.s, g)
+      return
+    }
+    if (g.n === 0) {
+      if (!this.boost) this.charge += 0.008 * a.h
+      if (g.glow < 0.48) {
+        this.emit('gate', a.x, g.s, g)
+        g.glow = 1
+      }
+      return
+    }
     const add = g.mul ? a.h * (g.n - 1) : g.n
     const big = g.n > 10
-    const damage = big
-      ? g.mul
-        ? a.damage * 0.35
-        : g.lock
-          ? 2.5
-          : 0.08
-      : g.mul
-        ? a.damage * (g.n - 1)
-        : 0.46
+    const damage = big ? (g.mul ? a.damage * 0.35 : g.lock ? 2.5 : 0.08) : a.damage * (g.n - 1)
     // Keep troop count exact, batching large reinforcements into squads under load.
     const free = 1500 - this.blue.length
     const num = Math.max(0, Math.min(add, big ? Math.min(4, Math.ceil(free / 440)) : 6, free))
@@ -179,7 +221,6 @@ export class Battle {
           n,
           (damage * n) / add,
           big ? 16 : 4,
-          false,
         )
         if (g.mul && big) {
           // Give each cohort its own destination across the beachhead.
@@ -195,10 +236,32 @@ export class Battle {
     }
     this.spawned += add
     if (big) this.wave += add
-    if (g.n === 1) this.charge += 0.0055
     if (g.glow < 0.48) {
       this.emit(big ? 'flood' : 'gate', a.x, g.s, g)
       g.glow = 1
+    }
+  }
+  advancePulse() {
+    const p = this.pulse
+    if (!p) return
+    const b = this.boss
+    p.s += dt * 23
+    p.x += (b.x - p.x) * Math.min(1, (dt * 23) / Math.max(0.25, b.s - p.s))
+    for (const r of this.red) {
+      if (r.h && Math.abs(r.s - p.s) < 1.15 && Math.abs(r.x - p.x) < 2.35) {
+        r.h = 0
+        this.kills++
+        this.emit('poof', r.x, r.s)
+      }
+    }
+    if (p.s >= b.s - 1) {
+      const damage = [460, 240, 320][this.kit]
+      b.hp -= damage
+      b.flash = 0.18
+      if (this.kit === 1) this.ignite = 5
+      this.shake = 0.27
+      this.emit('pulse', b.x, b.s, damage)
+      this.pulse = null
     }
   }
   step() {
@@ -206,33 +269,33 @@ export class Battle {
     this.time += dt
     const t = this.time,
       b = this.boss
-    this.x += (this.aim - this.x) * 0.26
+    const lane = clamp(this.aim, -3.67, 3.67)
+    this.x = this.shots ? this.x + (lane - this.x) * 0.26 : lane
     this.shake = Math.max(0, this.shake - dt)
     this.recoil = Math.max(0, this.recoil - dt * 9)
     this.inv = Math.max(0, this.inv - dt)
     this.boost = Math.max(0, this.boost - dt)
+    if (!this.boost) this.charge += dt * (this.cfg.bone ? 0.028 : 0.016)
     if (this.charge >= 1 && !this.boost) {
+      this.surges++
+      this.pulse = { x: this.x, s: 1.2 }
       this.boost = 4
       this.charge = 0
       this.emit('boost', this.x, 0)
     }
     this.advanceBoss()
+    this.advancePulse()
     if (t >= this.nextShot) {
       this.shots++
       this.recoil = 1
-      const width = this.boost > 0 ? 7 : 4
+      const width = this.crew
+      this.rounds += width
       for (let j = 0; j < width; j++) {
-        const offset = (j - (width - 1) / 2) * (width === 7 ? 0.37 : 0.47)
-        this.fire(
-          this.x + offset * 0.64 + (this.rand() - 0.5) * 0.18,
-          1.03 + this.rand() * 0.26,
-          -1,
-          1,
-          0.46,
-        )
-        this.blue.at(-1).vx = offset * 2.6
+        const offset = slot(j, width)
+        this.fire(this.x + offset + (this.rand() - 0.5) * 0.08, 1.03 + this.rand() * 0.26, -1, 1, 0.54)
+        this.blue.at(-1).vx = -offset * 2.25
       }
-      this.nextShot += this.boost > 0 ? 0.068 : 0.106
+      this.nextShot += this.boost > 0 ? 0.065 : 0.118
       this.emit('shot', this.x, 1.25)
     }
     while (t >= this.nextRed && b.s > 4) {
@@ -255,6 +318,7 @@ export class Battle {
     let count = 0
     for (let i = 0; i < R.length; i++) {
       const r = R[i]
+      if (!r.h) continue
       if (r.s > 14) {
         r.s -= dt * r.v * 2.25
         r.x -= clamp(r.x * 0.24, -2.7, 2.7) * dt
@@ -264,7 +328,7 @@ export class Battle {
         r.s -= dt * r.v * 0.85
       }
       if (r.s < 0.53) {
-        if (++this.leaks >= (this.first ? 7 : 4)) {
+        if (++this.leaks >= (this.first ? 8 : 6)) {
           this.hit()
           this.leaks = 0
         }
@@ -294,7 +358,7 @@ export class Battle {
         if (a.s > Math.min(b.s - 4, 11)) a.x += clamp(b.x - a.x, -3, 3) * dt * 1.55
       }
       if (this.barrel && b.s > 7.95 && a.s > 7 && prev <= 7 && a.x > 2) {
-        this.barrel = Math.max(0, this.barrel - a.h * 9)
+        this.barrel = Math.max(0, this.barrel - a.h * 16)
         if (!this.barrel) {
           this.burn = 15
           this.charge = 1
@@ -333,7 +397,7 @@ export class Battle {
             a.damage *= 1 - 1 / a.h
             a.h--
             this.emit('poof', r.x, r.s)
-            if (!this.boost) this.charge += 0.00032
+            if (!this.boost) this.charge += 0.00053
           }
         }
       if (!a.h) continue
